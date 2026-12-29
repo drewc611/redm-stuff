@@ -2,6 +2,8 @@
 -- Whoever holds the token can kick players and restore characters, so requests must also come from an allowed address.
 local MIN_TOKEN = 32
 local MAX_BODY = 8192
+-- In bytes. The bot allows 150 characters, and a character can take 4 bytes.
+local MAX_TEXT = 600
 local started = GetGameTimer()
 
 local function log(fmt, ...) print(('[rs_bridge] ' .. fmt):format(...)) end
@@ -68,7 +70,7 @@ routes['GET /status'] = function()
 end
 
 routes['POST /kick'] = function(body, actor)
-    local id, reason = math.tointeger(tonumber(body.id)), text(body.reason, 200)
+    local id, reason = math.tointeger(tonumber(body.id)), text(body.reason, MAX_TEXT)
     if not id or id < 1 or not reason then return 400, { error = 'id and reason are required' } end
     local name = GetPlayerName(id)
     if not name then return 404, { error = 'no player with that id is online' } end
@@ -78,8 +80,8 @@ routes['POST /kick'] = function(body, actor)
 end
 
 routes['POST /announce'] = function(body, actor)
-    local message = text(body.message, 300)
-    if not message then return 400, { error = 'message is required, up to 300 bytes' } end
+    local message = text(body.message, MAX_TEXT)
+    if not message then return 400, { error = 'message is required, up to 600 bytes' } end
     TriggerClientEvent('chat:addMessage', -1, { color = { 224, 170, 80 }, args = { 'Announcement', message } })
     log('%s announced: %s', actor, message)
     return 200, { players = #GetPlayers() }
@@ -90,7 +92,7 @@ routes['POST /rollback'] = function(body, actor)
     local session, args = text(body.session, 40), {}
     if not session or type(body.args) ~= 'table' then return 400, { error = 'session and args are required' } end
     for i, value in ipairs(body.args) do
-        args[i] = text(value, 100)
+        args[i] = text(value, 256)
         if not args[i] or i > 8 then return 400, { error = 'invalid args' } end
     end
     local lines, waiting = exports.rs_rollback:Run(session, actor, args)

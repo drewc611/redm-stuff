@@ -43,6 +43,15 @@ test('kick needs an online player, a reason and an actor', function()
     eq(C.dropped[1], '7 Kicked: afk')
 end)
 
+test('the longest text the bot allows fits in any language', function()
+    local C = boot()
+    local who = ',"actorId":"5","actorName":"ada"}'
+    local longest = ('\u{1F434}'):rep(150)
+    eq(post(C, '/kick', '{"id":7,"reason":"' .. longest .. '"' .. who).status, 200)
+    eq(post(C, '/announce', '{"message":"' .. longest .. '"' .. who).status, 200)
+    eq(post(C, '/rollback', '{"session":"1","args":["find","' .. ('\u{1F434}'):rep(50) .. '"]' .. who).status, 200)
+end)
+
 test('rollback passes session and actor, validates args and hides errors', function()
     local C = boot()
     local who = ',"actorId":"5","actorName":"ada"}'
