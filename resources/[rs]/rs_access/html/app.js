@@ -85,5 +85,10 @@ const handlers = new Map([
   ['cue', showCue],
   ['open', () => { menu.hidden = false; menu.elements[0].focus(); }],
 ]);
-window.addEventListener('message', ({ data }) => handlers.get(data?.type)?.(data));
+window.addEventListener('message', ({ data }) => {
+  const type = data?.type;
+  if (!handlers.has(type)) return;
+  const handler = handlers.get(type);
+  if (typeof handler === 'function') handler(data);
+});
 post('ready');
