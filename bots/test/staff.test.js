@@ -1,23 +1,10 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 import { test } from 'node:test';
 import { createBridge } from '../src/bridge.js';
 import { guard } from '../src/common.js';
 import { block, commands, createHandler } from '../src/staff-bot.js';
 import { command, interaction, member } from './fakes.js';
-
-const token = 't'.repeat(32);
-const root = fileURLToPath(new URL('../..', import.meta.url));
-
-// fetch, but answered by the real rs_bridge Lua code.
-async function luaFetch(url, { method, headers, body }) {
-  const request = { method, path: new URL(url).pathname.replace('/rs_bridge', ''), headers, body, token };
-  const run = spawnSync('lua5.4', ['tests/bridge_stdio.lua'], { cwd: root, input: JSON.stringify(request), encoding: 'utf8' });
-  assert.equal(run.status, 0, run.stderr);
-  const got = JSON.parse(run.stdout);
-  return new Response(got.body, { status: got.status });
-}
+import { luaFetch, token } from './lua.js';
 
 function setup(fetch = luaFetch) {
   const log = [];
@@ -50,6 +37,14 @@ test('roles decide who can do what', async () => {
     assert.match((await run(i)).replies[0].content, /permission/);
   }
   assert.equal(log.length, 0);
+});
+
+test('viewers can look for gains', async () => {
+  const { run } = setup();
+  const all = await run(command('rollback', { sub: 'gains' }, { member: member('view') }));
+  assert.match(all.edits[0].content, /ran gains 24 as ada/);
+  const one = await run(command('rollback', { sub: 'gains', hours: 6, name: 'bread' }, { member: member('view') }));
+  assert.match(one.edits[0].content, /ran gains 6 bread as ada/);
 });
 
 test('ignores other Discord servers', async () => {

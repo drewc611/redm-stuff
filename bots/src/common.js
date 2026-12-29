@@ -38,8 +38,8 @@ export async function guard(interaction, guildId, handler) {
   }
 }
 
-export async function runBot({ token, guildId, commands, createHandler }) {
-  const client = new Client({ intents: [GatewayIntentBits.Guilds], allowedMentions: NO_PINGS });
+export async function runBot({ token, guildId, commands, createHandler, options = {} }) {
+  const client = new Client({ intents: [GatewayIntentBits.Guilds], allowedMentions: NO_PINGS, ...options });
   const handler = createHandler(client);
   client.on(Events.Error, (error) => console.error(error));
   client.on(Events.InteractionCreate, (interaction) => guard(interaction, guildId, handler));
@@ -56,4 +56,5 @@ export async function runBot({ token, guildId, commands, createHandler }) {
   });
   for (const signal of ['SIGINT', 'SIGTERM']) process.once(signal, () => client.destroy());
   await client.login(token);
+  return client;
 }
