@@ -1,5 +1,6 @@
 // Loads the accessibility page in Chromium, drives it the way the Lua client does.
 const { chromium } = require('playwright');
+const { pathToFileURL } = require('node:url');
 const path = require('path');
 const assert = require('assert');
 
@@ -13,7 +14,7 @@ const assert = require('assert');
     posts.push([new URL(route.request().url()).pathname.slice(1), JSON.parse(route.request().postData())]);
     route.fulfill({ body: '{}', headers: { 'access-control-allow-origin': '*' } });
   });
-  await page.goto('file://' + path.resolve(__dirname, '../resources/[rs]/rs_access/html/index.html').replace('[', '%5B').replace(']', '%5D'));
+  await page.goto(pathToFileURL(path.resolve(__dirname, '../resources/[rs]/rs_access/html/index.html')).href);
   const send = (data) => page.evaluate((d) => window.postMessage(d, '*'), data);
   const settings = { captions: true, gunfire: true, voice: true, scale: 1, palette: 'standard', background: 0.7, reducedMotion: false };
   const colors = { danger: '#D9483B', info: '#5B9BC8', warning: '#E0A030', text: '#F4EBDC' };

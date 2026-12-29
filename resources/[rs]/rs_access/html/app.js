@@ -79,11 +79,11 @@ document.getElementById('preview').addEventListener('click', () => {
   showCue({ kind: 'voice', sector: 6, label: 'Voice left' });
 });
 
-const handlers = {
-  settings: applySettings,
-  caption: showCaption,
-  cue: showCue,
-  open: () => { menu.hidden = false; menu.elements[0].focus(); },
-};
-window.addEventListener('message', ({ data }) => handlers[data.type]?.(data));
+const handlers = new Map([
+  ['settings', applySettings],
+  ['caption', showCaption],
+  ['cue', showCue],
+  ['open', () => { menu.hidden = false; menu.elements[0].focus(); }],
+]);
+window.addEventListener('message', ({ data }) => handlers.get(data?.type)?.(data));
 post('ready');

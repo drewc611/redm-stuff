@@ -1,6 +1,6 @@
 # Contributing
 
-1. Branch from `main` and open a pull request. `main` only takes changes through pull requests with passing tests.
+1. Branch from `main` and open a pull request. The rules for `main` are in `.github/rulesets/main.json`, which GitHub only applies once the owner imports it under Settings > Rules > Rulesets.
 2. Run the tests listed in the [README](README.md#tests). A bug fix needs a test that fails without it.
 3. Say what you ran on a live server and what you didn't.
 
