@@ -28,6 +28,8 @@ A review of Red Dead Redemption 2 by a deaf-gaming site says only some dialogue 
 
 ## References
 
+BScriptDevelopment. (2025, October 6). *BS-CombatLog [Free] [OpenSource]* [Online forum post]. Cfx.re. https://forum.cfx.re/t/5357417
+
 Can I Play That?. (2019, February 19). *Deaf game review – Red Dead Redemption 2*. https://caniplaythat.com/2019/02/19/deaf-game-review-red-dead-redemption-2/
 
 Cfx.re. (n.d.). *RedM releases* [Forum category]. Retrieved December 29, 2026, from https://forum.cfx.re/c/redm-releases/60
@@ -35,6 +37,12 @@ Cfx.re. (n.d.). *RedM releases* [Forum category]. Retrieved December 29, 2026, f
 Cfx.re. (n.d.). *Server events*. Retrieved December 29, 2026, from https://docs.fivem.net/docs/scripting-reference/events/server-events/
 
 FivemCopilot22. (2026, May 7). *NetID > 8000 causing entity/horse desync with, despite only ~3k networked entities* (Issue #3968) [GitHub issue]. https://github.com/citizenfx/fivem/issues/3968
+
+Fixitfy. (2025, October 5). *Combat Log System* [Online forum post]. Cfx.re. https://forum.cfx.re/t/5357142
+
+MrGoldDev. (2026, April 4). *Entities Security: RedM* [Online forum post]. Cfx.re. https://forum.cfx.re/t/5395233
+
+MundisEmporium. (2026, June 5). *M-ServerGuard: RedM anticheat, server security & moderation* [Online forum post]. Cfx.re. https://forum.cfx.re/t/5407683
 
 Rexshack-RedM. (n.d.). *rsg-core* (Version 3.8.2) [Computer software]. GitHub. https://github.com/Rexshack-RedM/rsg-core
 

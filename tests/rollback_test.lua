@@ -5,7 +5,9 @@ local test, eq, has = Cfx.test, Cfx.eq, Cfx.has
 local ROOT = 'resources/[rs]/rs_rollback'
 local FILES = { 'config.lua', 'server/plan.lua', 'server/bridge_vorp.lua', 'server/bridge_rsg.lua', 'server/store.lua', 'server/main.lua' }
 
-local conn = assert(require('luasql.mysql').mysql():connect(os.getenv('DB_NAME') or 'rs_test', os.getenv('DB_USER') or 'root',
+local DB = os.getenv('DB_NAME') or 'rs_test'
+assert(DB:find('test', 1, true), 'refusing to drop tables: the database name must contain "test"')
+local conn = assert(require('luasql.mysql').mysql():connect(DB, os.getenv('DB_USER') or 'root',
     os.getenv('DB_PASS') or '', os.getenv('DB_HOST') or '127.0.0.1', tonumber(os.getenv('DB_PORT') or 3306)))
 local schema = assert(io.open('tests/schema.sql')):read('a'):gsub('%-%-[^\n]*', '')
 local function sql(text) return assert(conn:execute(text)) end

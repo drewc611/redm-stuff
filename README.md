@@ -91,10 +91,10 @@ Captions only appear for scripts that call `Caption`. It doesn't transcribe voic
 
 ```
 luacheck resources tests
-lua5.4 tests/rollback_test.lua     # DB_USER, DB_PASS, DB_NAME (default rs_test). Drops and recreates its tables!
+lua5.4 tests/rollback_test.lua     # DB_USER, DB_PASS, DB_NAME (default rs_test).
 lua5.4 tests/pulse_test.lua
 lua5.4 tests/access_test.lua
 node tests/ui_test.js              # needs Playwright
 ```
 
-Never point the rollback test at a real server database: it drops `characters`, `players` and the inventory tables.
+The rollback test drops `characters`, `players` and the inventory tables, so it refuses any database without `test` in its name.
