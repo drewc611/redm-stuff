@@ -22,7 +22,7 @@ export function interaction(kind, props = {}) {
 export function command(name, options = {}, props = {}) {
   const get = (key) => options[key] ?? null;
   return interaction('command', {
-    commandName: name, options: { getString: get, getInteger: get, getSubcommand: () => options.sub }, ...props,
+    commandName: name, options: { getString: get, getInteger: get, getUser: get, getSubcommand: () => options.sub }, ...props,
   });
 }
 

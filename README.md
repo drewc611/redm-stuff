@@ -53,6 +53,7 @@ It takes a snapshot when a character loads, every 15 minutes if anything changed
 
 ```
 /rb find ada moss            look up a character id
+/rb find discord:1234567890  characters played from a Discord account
 /rb list 42                  snapshots for character 42 (or #7 for online player 7)
 /rb gains                    who gained the most money in the last 24 hours
 /rb gains 6 goldbar          who gained the most of one item, weapon or balance
@@ -65,6 +66,10 @@ It takes a snapshot when a character loads, every 15 minutes if anything changed
 `merge` (the default) only gives back what's missing and never lowers a balance. `replace` also removes everything gained since the snapshot, which is what you want after a dupe.
 
 After a dupe, start with `/rb gains`. Each line names the snapshot from before the gain, which is the one to restore with `replace`. A big gain isn't proof: it also shows honest trades and paydays. Online players can be up to 15 minutes behind.
+
+To hear about it without looking, set `AlertGains` in `config.lua`, for example `{ money = 2000, goldbar = 20 }`. It's off by default because normal amounts differ on every server.
+
+Snapshots include the player's Discord id when they have Discord linked, and are deleted on the same schedule as the rest (`KeepDays`, `KeepPinnedDays`).
 
 Restores only run while the player is offline, because VORP and RSG would overwrite them on the next save. Each one is a single database transaction, and it saves a snapshot first so you can undo it.
 

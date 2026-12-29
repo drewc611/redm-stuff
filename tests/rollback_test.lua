@@ -146,6 +146,36 @@ test('vorp: gains ranks who grew most, and names the snapshot to go back to', fu
     has(C.command(9, 'rb gains 100'), 'Ada Moss')
 end)
 
+test('vorp: a Discord account leads to its characters, also after they left', function()
+    local C, live = vorp()
+    live[4] = { charIdentifier = 1, identifier = 'steam:1', firstname = 'Ada', lastname = 'Moss', money = 100.5, gold = 2, rol = 0, job = 'doctor' }
+    C.players[4] = { name = 'ada', ids = { 'steam:1', 'discord:77' } }
+    C.emit(nil, 'vorp:SelectedCharacter', 4) C.run(3000)
+    sql('UPDATE characters SET money = 90 WHERE charidentifier = 1')
+    C.emit(4, 'playerDropped') C.players[4] = nil C.run(10000)
+    eq(value("SELECT COUNT(*) FROM rs_rollback_snapshots WHERE discord = '77'"), '2')
+    eq(C.command(0, 'rb find discord:77'), '1  Ada Moss')
+    has(C.command(0, 'rb find discord:7'), 'No character found')
+    C.command(0, 'rb snap 2') eq(value('SELECT discord FROM rs_rollback_snapshots WHERE char_id = 2'), nil)
+end)
+
+test('vorp: gain alerts are opt-in, name the snapshot, and stay quiet after a restore', function()
+    local C = vorp()
+    local seen = {}
+    C.env.AddEventHandler('rs_rollback:gain', function(...) seen[#seen + 1] = table.concat({ ... }, ' ') end)
+    local function set(money) sql('UPDATE characters SET money = ' .. money .. ' WHERE charidentifier = 1') end
+    C.command(0, 'rb snap 1') set(9000) C.command(0, 'rb snap 1')
+    eq(#seen, 0, 'off by default')
+    C.env.Config.AlertGains = { money = 500, bread = 10 }
+    C.convars.rs_rollback_webhook = 'https://example.invalid'
+    set(9400) C.command(0, 'rb snap 1') eq(#seen, 0, 'below the limit')
+    set(9900) sql('UPDATE character_inventories SET amount = 50 WHERE item_crafted_id = 10')
+    C.command(0, 'rb snap 1')
+    table.sort(seen) eq((table.concat(seen, '|'):gsub('%.0', '')), '1 bread 45 3|1 money 500 3') eq(#C.http, 2)
+    C.command(0, 'rb restore 1 replace money') C.command(0, 'rb confirm') C.command(0, 'rb restore 4 replace money') C.command(0, 'rb confirm')
+    C.command(0, 'rb snap 1') eq(#seen, 2, 'restores do not alert')
+end)
+
 test('vorp: items and guns that moved elsewhere are not duplicated', function()
     local C = vorp()
     C.command(0, 'rb snap 1')

@@ -7,13 +7,15 @@ local TABLES = {
         `char_id` VARCHAR(64) NOT NULL,
         `account` VARCHAR(100) NOT NULL,
         `char_name` VARCHAR(120) NOT NULL,
+        `discord` VARCHAR(24) NULL,
         `reason` VARCHAR(40) NOT NULL,
         `pinned` TINYINT NOT NULL DEFAULT 0,
         `payload` LONGTEXT NOT NULL,
         `created_at` TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
         PRIMARY KEY (`id`),
         KEY `char_idx` (`framework`, `char_id`, `id`),
-        KEY `created_idx` (`created_at`)
+        KEY `created_idx` (`created_at`),
+        KEY `discord_idx` (`discord`)
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4]],
     [[CREATE TABLE IF NOT EXISTS `rs_rollback_log` (
         `id` BIGINT NOT NULL AUTO_INCREMENT,
@@ -32,12 +34,13 @@ function Store.init()
     for _, sql in ipairs(TABLES) do MySQL.query.await(sql) end
 end
 
-function Store.save(framework, charId, state, reason, pinned)
+function Store.save(framework, charId, state, reason, pinned, discord)
     local payload = json.encode({
         money = state.money, job = state.job, items = state.items, weapons = state.weapons, ammo = state.ammo,
     })
-    local id = MySQL.insert.await([[INSERT INTO rs_rollback_snapshots (framework, char_id, account, char_name, reason, pinned, payload)
-        VALUES (?, ?, ?, ?, ?, ?, ?)]], { framework, charId, state.account, state.name, reason, pinned and 1 or 0, payload })
+    local id = MySQL.insert.await([[INSERT INTO rs_rollback_snapshots (framework, char_id, account, char_name, reason, pinned, payload, discord)
+        VALUES (?, ?, ?, ?, ?, ?, ?, NULLIF(?, ''))]],
+        { framework, charId, state.account, state.name, reason, pinned and 1 or 0, payload, discord or '' })
     if not pinned then
         MySQL.query.await([[DELETE FROM rs_rollback_snapshots WHERE id IN (SELECT id FROM (
             SELECT id FROM rs_rollback_snapshots WHERE framework = ? AND char_id = ? AND pinned = 0
@@ -50,6 +53,12 @@ function Store.get(framework, id)
     local row = MySQL.single.await('SELECT * FROM rs_rollback_snapshots WHERE framework = ? AND id = ?', { framework, id })
     if row then row.state = json.decode(row.payload) end
     return row
+end
+
+-- Characters last played from a Discord account, newest first.
+function Store.byDiscord(framework, discord)
+    return MySQL.query.await([[SELECT char_id AS id, MAX(char_name) AS name FROM rs_rollback_snapshots
+        WHERE framework = ? AND discord = ? GROUP BY char_id ORDER BY MAX(id) DESC LIMIT 15]], { framework, discord }) or {}
 end
 
 function Store.list(framework, charId)

@@ -18,8 +18,9 @@ export const commands = [
   command('announce', 'Send a chat message to everyone in game')
     .addStringOption((o) => o.setName('message').setDescription('The message').setMaxLength(150).setRequired(true)),
   command('rollback', 'Look up and restore character snapshots')
-    .addSubcommand((s) => s.setName('find').setDescription('Find a character id by name')
-      .addStringOption((o) => o.setName('name').setDescription('Part of the name').setMinLength(2).setMaxLength(50).setRequired(true)))
+    .addSubcommand((s) => s.setName('find').setDescription('Find a character id by Discord member or name')
+      .addUserOption((o) => o.setName('member').setDescription('Finds characters they have played since rs_rollback was installed'))
+      .addStringOption((o) => o.setName('name').setDescription('Part of the character name').setMinLength(2).setMaxLength(50)))
     .addSubcommand((s) => s.setName('list').setDescription('List snapshots for a character')
       .addStringOption((o) => o.setName('character').setDescription('Character id, or #7 for online player 7').setMaxLength(64).setRequired(true)))
     .addSubcommand((s) => s.setName('gains').setDescription('Who gained the most, for finding dupes')
@@ -109,7 +110,12 @@ export function createHandler({ bridge, viewRoles, manageRoles, log }) {
     async rollback(interaction, sub) {
       const { options, user } = interaction;
       const args = {
-        find: () => [options.getString('name', true)],
+        find: () => {
+          const member = options.getUser('member');
+          const text = member ? `discord:${member.id}` : options.getString('name');
+          if (!text) throw new UserError('Pick a member or type part of a name.');
+          return [text];
+        },
         list: () => [options.getString('character', true)],
         gains: () => [String(options.getInteger('hours') ?? 24), options.getString('name')].filter(Boolean),
         snap: () => [options.getString('character', true)],

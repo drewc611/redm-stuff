@@ -131,13 +131,13 @@ function Plan.totals(state)
     return sums
 end
 
--- What grew between two snapshots. `wanted` is a balance, item or weapon name; without it, only balances count.
+-- What grew between two Plan.totals. `wanted` is a balance, item or weapon name; without it, only balances count.
 function Plan.gains(before, after, wanted)
-    local from, list = Plan.totals(before), {}
-    for name, now in pairs(Plan.totals(after)) do
+    local list = {}
+    for name, now in pairs(after) do
         local plain = name:gsub('^%$', '')
         local match = wanted and plain:lower() == wanted:lower() or not wanted and name:sub(1, 1) == '$'
-        local was = from[name] or 0
+        local was = before[name] or 0
         if match and now > was then list[#list + 1] = { name = plain, from = was, to = now, gain = now - was } end
     end
     return list

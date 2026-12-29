@@ -26,6 +26,12 @@ Config = {
     -- What /rb restore touches when no parts are named. Valid: items, weapons, money, job
     DefaultParts = { 'items', 'weapons' },
 
+    -- Alert when a character gains at least this much between two snapshots (up to IntervalMinutes apart).
+    -- Keys are balance, item or weapon names. Off by default, because normal amounts differ on every server:
+    -- watch /rb gains for a few evenings first. Example: { money = 2000, gold = 50, goldbar = 20 }
+    -- Alerts go to the console, the rs_rollback_webhook channel and the server event rs_rollback:gain.
+    AlertGains = false,
+
     -- Item metadata that drifts on its own. Ignored when deciding whether two items are the same.
     IgnoreMeta = { quality = true, created = true, lastUpdate = true },
 

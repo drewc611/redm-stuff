@@ -5,6 +5,7 @@
 First version.
 
 - `rs_rollback`: character snapshots, restores and a who-gained-most report for VORP and RSG
+- `rs_rollback`: optional alerts for unusual gains, and character lookup by Discord account
 - `rs_pulse`: hitch, entity and network id monitoring
 - `rs_access`: captions, sound cues and colour-safe palettes
 - `rs_bridge`: HTTP API for the staff bot

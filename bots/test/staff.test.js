@@ -47,6 +47,14 @@ test('viewers can look for gains', async () => {
   assert.match(one.edits[0].content, /ran gains 6 bread as ada/);
 });
 
+test('find takes a member or a name', async () => {
+  const { run } = setup();
+  const find = async (options) => run(command('rollback', { sub: 'find', ...options }, { member: member('view') }));
+  assert.match((await find({ member: { id: '77' } })).edits[0].content, /ran find discord:77 as/);
+  assert.match((await find({ name: 'ada moss' })).edits[0].content, /ran find ada moss as/);
+  assert.match((await find({})).followUps[0].content, /Pick a member/);
+});
+
 test('ignores other Discord servers', async () => {
   const { run } = setup();
   const sent = await run(command('health', {}, { member: member('manage'), guildId: 'other' }));

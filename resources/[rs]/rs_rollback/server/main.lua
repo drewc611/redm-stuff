@@ -1,6 +1,6 @@
 local bridge
 local active = {}      -- [src] = { id, account, name }
-local lastState = {}   -- [charId] = canonical text of the last snapshot, to skip unchanged characters
+local last = {}        -- [charId] = { id, text, totals } of the last snapshot, to skip unchanged characters and spot big gains
 local lastSeen = {}    -- [account] = os.time() of the last disconnect
 local connecting = {}  -- [account] = os.time() of a connection that has passed our check but has not joined yet
 local restoring = {}   -- [account] = true while a restore is being written
@@ -19,14 +19,39 @@ local function webhook(title, lines)
     }), { ['Content-Type'] = 'application/json' })
 end
 
-local function snapshot(charId, src, reason, pinned)
+local function discordOf(src)
+    return (GetPlayerIdentifierByType(tostring(src), 'discord') or ''):match('^discord:(%d+)$')
+end
+
+local function identify(src)
+    local who = bridge.identify(src)
+    if who then who.discord = discordOf(src) end
+    return who
+end
+
+local function alertGains(charId, name, before, totals)
+    for wanted, limit in pairs(Config.AlertGains or {}) do
+        for _, g in ipairs(Plan.gains(before.totals, totals, wanted)) do
+            if g.gain >= limit then
+                local text = ('%s (character %s) gained %.2f %s since snapshot %d'):format(name, charId, g.gain, g.name, before.id)
+                log('ALERT %s', text)
+                TriggerEvent('rs_rollback:gain', charId, g.name, g.gain, before.id)
+                webhook('Unusual gain', { text, ('Was %.2f, now %.2f.'):format(g.from, g.to) })
+            end
+        end
+    end
+end
+
+local function snapshot(charId, src, reason, pinned, discord)
     local state = bridge.read(charId)
     if not state then return nil, 'character not found' end
     if src then bridge.overlay(state, src) end
     local text = Plan.canonical({ state.money, state.job, state.items, state.weapons, state.ammo or {} })
-    if not pinned and lastState[charId] == text then return nil, 'unchanged' end
-    local id = Store.save(bridge.name, charId, state, reason, pinned)
-    lastState[charId] = text
+    local before = last[charId]
+    if not pinned and before and before.text == text then return nil, 'unchanged' end
+    local id = Store.save(bridge.name, charId, state, reason, pinned, src and discordOf(src) or discord)
+    last[charId] = { id = id, text = text, totals = Plan.totals(state) }
+    if before then alertGains(charId, state.name, before, last[charId].totals) end
     return id, nil, state
 end
 
@@ -43,7 +68,7 @@ local function onLoaded(src)
     src = tonumber(src)
     CreateThread(function()
         Wait(2000) -- let the framework finish building the character
-        local who = bridge.identify(src)
+        local who = identify(src)
         if not who or not GetPlayerName(src) then return end
         active[src] = who
         try('load snapshot', snapshot, who.id, src, 'load')
@@ -102,7 +127,7 @@ local function restore(request, actorName)
         if not MySQL.transaction.await(queries) then
             return nil, 'the database rejected the restore. Nothing was changed'
         end
-        lastState[snap.char_id] = nil
+        last[snap.char_id] = nil
         return undo
     end)
     restoring[snap.account] = nil
@@ -143,11 +168,11 @@ AddEventHandler('playerDropped', function()
     if not who then return end
     CreateThread(function()
         Wait(Config.DropDelayMs)
-        try('drop snapshot', snapshot, who.id, nil, 'drop')
+        try('drop snapshot', snapshot, who.id, nil, 'drop', false, who.discord)
         for _, other in pairs(active) do
             if other.id == who.id then return end
         end
-        lastState[who.id] = nil
+        last[who.id] = nil
     end)
 end)
 
@@ -187,9 +212,10 @@ local commands = {}
 
 function commands.find(src, args)
     local text = table.concat(args, ' ', 2)
-    if #text < 2 then return reply(src, 'Usage: /rb find <part of character name>') end
+    if #text < 2 then return reply(src, 'Usage: /rb find <part of character name, or discord:id>') end
     local lines = {}
-    for _, row in ipairs(bridge.find(text)) do lines[#lines + 1] = ('%s  %s'):format(row.id, row.name) end
+    local discord = text:match('^discord:(%d+)$')
+    for _, row in ipairs(discord and Store.byDiscord(bridge.name, discord) or bridge.find(text)) do lines[#lines + 1] = ('%s  %s'):format(row.id, row.name) end
     reply(src, #lines > 0 and lines or 'No character found.')
 end
 
@@ -227,7 +253,7 @@ function commands.gains(src, args)
         for i = first, math.min(first + 49, #pairsFound) do
             local row = pairsFound[i]
             local before, after = states[row.oldest], states[row.newest]
-            for _, gain in ipairs(before and after and Plan.gains(before, after, args[3]) or {}) do
+            for _, gain in ipairs(before and after and Plan.gains(Plan.totals(before), Plan.totals(after), args[3]) or {}) do
                 gain.line = ('  +%.2f  (%.2f -> %.2f)  %s, character %s, since snapshot %d'):format(
                     gain.gain, gain.from, gain.to, after.name, row.char_id, row.oldest)
                 byName[gain.name] = byName[gain.name] or {}
@@ -355,7 +381,7 @@ local function start()
             for src in pairs(active) do list[#list + 1] = src end
             for _, src in ipairs(list) do
                 -- Ask the framework again: the player may have switched character.
-                local who = active[src] and bridge.identify(src)
+                local who = active[src] and identify(src)
                 if who then
                     active[src] = who
                     try('periodic snapshot', snapshot, who.id, src, 'periodic')

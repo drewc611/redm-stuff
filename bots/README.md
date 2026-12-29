@@ -63,6 +63,8 @@ Each ticket is a private thread in the ticket channel, one open per person. Clos
 
 ## Restores
 
+For a lost item ticket: `/rollback find` with the member gives their character id, `/rollback list` shows its snapshots, and `/rollback restore` brings things back.
+
 `/rollback gains` lists who gained the most and which snapshot to go back to.
 
 `/rollback restore` shows a preview that only you can see, with a confirm button that only you can press. The player has to be offline. If they aren't, the button stays so you can try again within 90 seconds. Every kick, announcement, snapshot and restore is posted to the log channel with the name of whoever did it.
