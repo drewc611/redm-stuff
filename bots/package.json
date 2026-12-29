@@ -1,0 +1,19 @@
+{
+  "name": "redm-stuff-bots",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Staff and community Discord bots for a RedM server",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "staff": "node --env-file=staff.env src/staff.js",
+    "community": "node --env-file=community.env src/community.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "discord.js": "^14.29.0"
+  }
+}

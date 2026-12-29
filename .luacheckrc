@@ -6,7 +6,7 @@ globals = { 'exports', 'source' }
 read_globals = {
     'json', 'MySQL', 'vector3', 'Wait', 'CreateThread', 'AddEventHandler', 'RegisterNetEvent', 'TriggerEvent', 'TriggerClientEvent', 'RegisterCommand',
     'GetConvar', 'GetPlayers', 'GetPlayerName', 'GetPlayerIdentifiers', 'GetPlayerIdentifierByType', 'GetPlayerPing', 'GetPlayerPed', 'GetPlayerServerId',
-    'GetActivePlayers', 'GetGamePool', 'IsPlayerAceAllowed', 'GetResourceState', 'GetCurrentResourceName', 'GetGameTimer', 'PerformHttpRequest', 'CancelEvent',
+    'GetActivePlayers', 'GetGamePool', 'IsPlayerAceAllowed', 'GetResourceState', 'GetCurrentResourceName', 'GetGameTimer', 'PerformHttpRequest', 'CancelEvent', 'DropPlayer',
     'SetHttpHandler', 'DoesEntityExist', 'DeleteEntity', 'IsPedAPlayer', 'IsPedShooting', 'GetEntityType', 'GetEntityModel', 'GetEntityCoords', 'GetAllPeds',
     'GetAllVehicles', 'GetAllObjects', 'NetworkGetNetworkIdFromEntity', 'NetworkGetFirstEntityOwner', 'NetworkGetEntityOwner', 'PlayerPedId', 'PlayerId',
     'GetGameplayCamRot', 'MumbleIsPlayerTalking', 'GetResourceKvpString', 'SetResourceKvp', 'SendNUIMessage', 'RegisterNUICallback', 'SetNuiFocus',

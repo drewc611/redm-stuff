@@ -109,6 +109,22 @@ test('vorp: ammo follows weapons, and equal multijobs are not a change', functio
     eq(stored().AMMO_ARROW, 5) eq(stored().AMMO_RIFLE, nil)
 end)
 
+test('remote: a preview is confirmed only by its own session, and the actor is logged', function()
+    local C = vorp()
+    local run = C.exports.Run
+    C.command(0, 'rb snap 1')
+    sql('DELETE FROM loadout')
+    local lines, waiting = run('100', 'ada (discord:5)', { 'restore', '1' })
+    eq(waiting, true) has(table.concat(lines, '\n'), 'Confirm within')
+    lines, waiting = run('101', 'ada (discord:5)', { 'confirm' })
+    eq(waiting, false) has(lines[1], 'Nothing to confirm') eq(value('SELECT COUNT(*) FROM loadout'), '0')
+    has(C.command(0, 'rb confirm'), 'Nothing to confirm')
+    lines, waiting = run('100', 'ada (discord:5)', { 'confirm' })
+    eq(waiting, false) has(lines[1], 'Restored.') eq(value('SELECT COUNT(*) FROM loadout'), '1')
+    eq(value('SELECT actor FROM rs_rollback_log'), 'ada (discord:5)')
+    eq(run('102', 'x', { 'nope' })[1], 'Unknown action.')
+end)
+
 test('vorp: items and guns that moved elsewhere are not duplicated', function()
     local C = vorp()
     C.command(0, 'rb snap 1')

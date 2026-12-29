@@ -1,14 +1,16 @@
 # redm-stuff
 
-Three standalone RedM resources for things I couldn't find anyone shipping. The search behind them is in [docs/RESEARCH.md](docs/RESEARCH.md).
+RedM resources for things I couldn't find anyone shipping, and two Discord bots to run a server with. The search behind the first three resources is in [docs/RESEARCH.md](docs/RESEARCH.md).
 
-**Status:** the logic is tested outside the game, and rollback is tested against a real MariaDB. None of it has run on a live RedM server yet. Try it on a test server and a copy of your database first.
+**Status:** the logic is tested outside the game, and rollback is tested against a real MariaDB. None of it has run on a live RedM server or a real Discord server yet. Try it on a test server and a copy of your database first.
 
 | Resource | Does | Needs |
 | --- | --- | --- |
 | `rs_rollback` | Snapshots characters and restores lost items, weapons (with loose ammo on VORP), money or job | oxmysql, and VORP or RSG |
 | `rs_pulse` | Warns about hitches, entity floods and high network ids | OneSync |
 | `rs_access` | Captions, on-screen sound cues, colour-safe palettes | Nothing (voice cues need Mumble-based voice, such as pma-voice) |
+| `rs_bridge` | Lets the staff Discord bot reach the server | The staff bot |
+| [`bots/`](bots/README.md) | Staff bot (health, kick, announce, rollback) and community bot (whitelist applications, tickets) | Node 22 |
 
 ## Install
 
@@ -18,6 +20,7 @@ Copy `resources/[rs]` into your server's `resources` folder, then in `server.cfg
 ensure rs_rollback
 ensure rs_pulse
 ensure rs_access
+ensure rs_bridge # only for the staff bot
 
 add_ace group.admin rs_rollback.view allow
 add_ace group.admin rs_rollback.restore allow
@@ -28,6 +31,7 @@ add_ace group.admin rs_pulse.clear allow
 set rs_rollback_webhook "https://discord.com/api/webhooks/..."
 set rs_pulse_webhook "https://discord.com/api/webhooks/..."
 set rs_pulse_token "a long random string"
+set rs_bridge_token "at least 32 random characters"
 ```
 
 Tables are created on first start.
@@ -87,6 +91,10 @@ exports.rs_access:Caption(source, 'The bank is closed.', 'Teller')
 
 Captions only appear for scripts that call `Caption`. It doesn't transcribe voice chat or the game's own dialogue. Any player can turn cues on, so if you think they help in fights, lower `GunfireRange`.
 
+## Discord bots
+
+Setup is in [bots/README.md](bots/README.md). The bridge is off until `rs_bridge_token` is set, and only answers requests from the same machine unless you change `rs_bridge_allow`.
+
 ## Tests
 
 ```
@@ -94,10 +102,16 @@ luacheck resources tests
 lua5.4 tests/rollback_test.lua     # DB_USER, DB_PASS, DB_NAME (default rs_test).
 lua5.4 tests/pulse_test.lua
 lua5.4 tests/access_test.lua
+lua5.4 tests/bridge_test.lua
+cd bots && npm ci && npm test      # needs lua5.4 too: it runs the bot against the real rs_bridge code
 node tests/ui_test.js              # needs Playwright
 ```
 
 The rollback test drops `characters`, `players` and the inventory tables, so it refuses any database without `test` in its name.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md). Report security problems through [SECURITY.md](SECURITY.md).
 
 ## License
 

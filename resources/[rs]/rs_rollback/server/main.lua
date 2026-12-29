@@ -4,7 +4,7 @@ local lastState = {}   -- [charId] = canonical text of the last snapshot, to ski
 local lastSeen = {}    -- [account] = os.time() of the last disconnect
 local connecting = {}  -- [account] = os.time() of a connection that has passed our check but has not joined yet
 local restoring = {}   -- [account] = true while a restore is being written
-local pending = {}     -- [actor] = previewed restore waiting for /rb confirm
+local pending = {}     -- [src or remote session] = previewed restore waiting for confirmation
 
 local function log(fmt, ...) print(('[rs_rollback] ' .. fmt):format(...)) end
 
@@ -155,14 +155,19 @@ local function allowed(src, action)
     return src == 0 or IsPlayerAceAllowed(tostring(src), 'rs_rollback.' .. action)
 end
 
+-- src is a server id, 0 for the console, or a remote actor: { session, name, lines }.
 local function reply(src, lines)
     if type(lines) == 'string' then lines = { lines } end
-    if src == 0 then
+    if type(src) == 'table' then
+        for _, line in ipairs(lines) do src.lines[#src.lines + 1] = line end
+    elseif src == 0 then
         for _, line in ipairs(lines) do print(line) end
     else
         TriggerClientEvent('rs_rollback:print', src, lines)
     end
 end
+
+local function keyOf(src) return type(src) == 'table' and src.session or src end
 
 -- "#12" is an online server id, anything else is a character id.
 local function resolve(text)
@@ -230,31 +235,38 @@ function commands.restore(src, args)
     for _, note in ipairs(bridge.notes(plan)) do lines[#lines + 1] = 'NOTE: ' .. note end
     local blocked = blockedReason(snap.account)
     if blocked then lines[#lines + 1] = 'Not possible yet: ' .. blocked .. '.' end
-    lines[#lines + 1] = ('Type /%s confirm within %d seconds to apply.'):format(Config.Command, Config.ConfirmSeconds)
-    pending[src] = {
+    lines[#lines + 1] = type(src) == 'table' and ('Confirm within %d seconds to apply.'):format(Config.ConfirmSeconds)
+        or ('Type /%s confirm within %d seconds to apply.'):format(Config.Command, Config.ConfirmSeconds)
+    for key, request in pairs(pending) do
+        if os.time() > request.expires then pending[key] = nil end
+    end
+    pending[keyOf(src)] = {
         snap = snap, mode = mode, parts = parts, preview = table.concat(changes, '\n'), expires = os.time() + Config.ConfirmSeconds,
     }
     reply(src, lines)
 end
 
 function commands.confirm(src)
-    local request = pending[src]
+    local key = keyOf(src)
+    local request = pending[key]
     if not request or os.time() > request.expires then
-        pending[src] = nil
+        pending[key] = nil
         return reply(src, 'Nothing to confirm. Run /rb restore first.')
     end
-    local actor = src == 0 and 'console'
+    local remote = type(src) == 'table'
+    local actor = remote and src.name or src == 0 and 'console'
         or ('%s (%s)'):format(GetPlayerName(src), GetPlayerIdentifierByType(tostring(src), 'license') or '?')
     local undoId, err = restore(request, actor)
     if not undoId then return reply(src, 'Not restored: ' .. err .. '.') end
-    pending[src] = nil
+    pending[key] = nil
     log('%s restored snapshot %d for character %s, undo snapshot %d', actor, request.snap.id, request.snap.char_id, undoId)
     webhook('Character restored', {
-        'By: ' .. (src == 0 and 'console' or GetPlayerName(src)),
+        'By: ' .. ((remote or src == 0) and actor or GetPlayerName(src)),
         ('Character: %s (%s)'):format(request.snap.char_name, request.snap.char_id),
         ('Snapshot %d, mode %s, undo with snapshot %d'):format(request.snap.id, request.mode, undoId),
         request.preview,
     })
+    if remote then return reply(src, ('Restored. To undo, restore snapshot %d with mode replace and all parts.'):format(undoId)) end
     reply(src, ('Restored. To undo: /%s restore %d replace items,weapons,money,job'):format(Config.Command, undoId))
 end
 
@@ -278,6 +290,20 @@ local function start()
         local id, online = resolve(tostring(charId))
         if not id then return nil, 'character not online' end
         return try('exported snapshot', snapshot, id, online, tostring(reason or 'export'):sub(1, 40), true)
+    end)
+
+    -- For trusted server resources that check permissions themselves, such as rs_bridge.
+    -- A preview is confirmed only by the same session. Returns the reply lines and whether a preview is waiting.
+    exports('Run', function(session, actorName, args)
+        local actor = { session = 'remote:' .. tostring(session), name = tostring(actorName):sub(1, 160), lines = {} }
+        local name = tostring(args[1] or ''):lower()
+        if not commands[name] then return { 'Unknown action.' }, false end
+        local ok, err = pcall(commands[name], actor, args)
+        if not ok then
+            log('remote %s failed: %s', name, err)
+            return { 'That failed. See the server console.' }, false
+        end
+        return actor.lines, pending[actor.session] ~= nil
     end)
 
     bridge.watch(onLoaded)

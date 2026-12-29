@@ -1,0 +1,7 @@
+[
+  { "label": "Character name", "long": false },
+  { "label": "Are you 18 or older?", "long": false },
+  { "label": "Your roleplay experience", "long": true },
+  { "label": "Your character's backstory", "long": true },
+  { "label": "What does breaking character mean?", "long": true }
+]
