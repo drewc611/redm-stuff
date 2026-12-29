@@ -1,5 +1,5 @@
 -- Reads and writes the vorp_core / vorp_inventory tables.
--- Column names were taken from the VORPCORE sources; optional columns are checked against information_schema.
+-- Column names were taken from VORP_txAdmin's MariaDB.sql and both vorp_inventory versions; optional columns are checked against information_schema.
 Bridges = Bridges or {}
 local Vorp = { name = 'vorp', resource = 'vorp_core' }
 Bridges.vorp = Vorp
@@ -53,9 +53,10 @@ function Vorp.identify(src)
     }
 end
 
+-- Name columns use the case-sensitive utf8mb4_bin collation, hence LOWER on both sides.
 function Vorp.find(text)
     return MySQL.query.await([[SELECT charidentifier AS id, identifier AS account, CONCAT_WS(' ', firstname, lastname) AS name
-        FROM characters WHERE CONCAT_WS(' ', firstname, lastname) LIKE ? LIMIT 15]], { '%' .. text .. '%' }) or {}
+        FROM characters WHERE LOWER(CONCAT_WS(' ', firstname, lastname)) LIKE LOWER(?) LIMIT 15]], { '%' .. text .. '%' }) or {}
 end
 
 function Vorp.read(charId)
@@ -71,11 +72,14 @@ function Vorp.read(charId)
     }
     for _, c in ipairs(MONEY) do state.money[c] = tonumber(row[c]) end
     for _, c in ipairs(JOB) do state.job[c] = row[c] end
+    if row.multijobs then state.job.multijobs = decode(row.multijobs) end
+    if columns.characters.ammo then state.ammo = decode(row.ammo) end
 
     local extra = ''
     for _, c in ipairs({ 'degradation', 'percentage' }) do
         if columns.character_inventories[c] then extra = extra .. ', ci.' .. c end
     end
+    if columns.items_crafted.durability then extra = extra .. ', ic.durability' end
     local rows = MySQL.query.await(([[SELECT ic.id, i.item AS name, ci.amount, ic.metadata%s
         FROM character_inventories ci
         JOIN items_crafted ic ON ic.id = ci.item_crafted_id
@@ -84,7 +88,7 @@ function Vorp.read(charId)
     for _, item in ipairs(rows) do
         state.items[#state.items + 1] = {
             id = item.id, name = item.name, amount = tonumber(item.amount) or 0, meta = decode(item.metadata),
-            degradation = item.degradation, percentage = item.percentage,
+            degradation = item.degradation, percentage = item.percentage, durability = item.durability,
         }
     end
 
@@ -107,7 +111,7 @@ function Vorp.overlay(state, src)
     if not char then return end
     for _, c in ipairs(MONEY) do state.money[c] = tonumber(char[c]) or state.money[c] end
     for column, field in pairs(LIVE_JOB) do state.job[column] = char[field] or state.job[column] end
-    if char.multiJobs and state.job.multijobs then state.job.multijobs = json.encode(char.multiJobs) end
+    if char.multiJobs and state.job.multijobs then state.job.multijobs = char.multiJobs end
 end
 
 local function marks(n) return ('?'):rep(n, ', ') end
@@ -193,6 +197,7 @@ function Vorp.queries(charId, plan)
     for _, e in ipairs(plan.items.add) do
         local names, params = pairsFor('items_crafted', {
             character_id = id, item_id = e.itemId, item_name = e.item.name, metadata = json.encode(e.item.meta),
+            durability = e.item.durability,
         })
         push(('INSERT INTO items_crafted (`%s`) VALUES (%s)'):format(table.concat(names, '`, `'), marks(#names)), params)
         names, params = pairsFor('character_inventories', {
@@ -216,6 +221,7 @@ function Vorp.queries(charId, plan)
     for column, value in pairs(plan.job or {}) do
         values[column] = type(value) == 'table' and json.encode(value) or value
     end
+    if plan.ammo then values.ammo = json.encode(plan.ammo.result) end
     local names, params = pairsFor('characters', values)
     if #names > 0 then
         params[#params + 1] = id

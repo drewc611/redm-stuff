@@ -49,3 +49,7 @@ Rexshack-RedM. (n.d.). *rsg-core* (Version 3.8.2) [Computer software]. GitHub. h
 txAdmin. (n.d.). *Custom events* [Documentation]. GitHub. https://github.com/citizenfx/txAdmin/blob/master/docs/events.md
 
 VORPCORE. (n.d.). *vorp_core* and *vorp_inventory* [Computer software]. GitHub. https://github.com/VORPCORE
+
+VORPCORE. (2026). *VORP_txAdmin* [Computer software]. GitHub. https://github.com/VORPCORE/VORP_txAdmin
+
+VORPCORE. (2026). *vorp_inventory-v2* [Computer software]. GitHub. https://github.com/VORPCORE/vorp_inventory-v2

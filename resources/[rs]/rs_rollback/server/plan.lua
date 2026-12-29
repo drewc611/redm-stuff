@@ -100,6 +100,27 @@ function Plan.money(current, wanted, mode)
     return changes
 end
 
+-- Loose ammunition, stored as { type = count }. Returns nil when nothing changes.
+function Plan.ammo(current, wanted, mode)
+    local result, changes = {}, {}
+    if mode ~= 'replace' then
+        for kind, n in pairs(current) do result[kind] = n end
+    end
+    for kind, n in pairs(wanted) do
+        result[kind] = mode == 'replace' and n or math.max(tonumber(current[kind]) or 0, tonumber(n) or 0)
+    end
+    local kinds = {}
+    for kind in pairs(current) do kinds[kind] = true end
+    for kind in pairs(result) do kinds[kind] = true end
+    for kind in pairs(kinds) do
+        local from, to = tonumber(current[kind]) or 0, tonumber(result[kind]) or 0
+        if from ~= to then changes[#changes + 1] = { kind = kind, from = from, to = to } end
+    end
+    if #changes == 0 then return nil end
+    table.sort(changes, function(a, b) return a.kind < b.kind end)
+    return { result = result, changes = changes }
+end
+
 function Plan.build(current, snapshot, mode, parts)
     local plan = {
         mode = mode,
@@ -110,7 +131,10 @@ function Plan.build(current, snapshot, mode, parts)
         skipped = {},
     }
     if parts.items then plan.items = Plan.items(current.items, snapshot.items, mode) end
-    if parts.weapons then plan.weapons = Plan.weapons(current.weapons, snapshot.weapons, mode) end
+    if parts.weapons then
+        plan.weapons = Plan.weapons(current.weapons, snapshot.weapons, mode)
+        if current.ammo and snapshot.ammo then plan.ammo = Plan.ammo(current.ammo, snapshot.ammo, mode) end
+    end
     if parts.money then plan.money = Plan.money(current.money, snapshot.money, mode) end
     if parts.job and Plan.canonical(current.job) ~= Plan.canonical(snapshot.job) then plan.job = snapshot.job end
     return plan
@@ -119,7 +143,7 @@ end
 function Plan.isEmpty(plan)
     return #plan.items.add == 0 and #plan.items.remove == 0
         and #plan.weapons.add == 0 and #plan.weapons.remove == 0
-        and #plan.money == 0 and plan.job == nil
+        and #plan.money == 0 and plan.job == nil and plan.ammo == nil
 end
 
 function Plan.describe(plan)
@@ -129,6 +153,7 @@ function Plan.describe(plan)
     for _, e in ipairs(plan.items.remove) do add('- %dx %s', e.amount, e.item.name) end
     for _, w in ipairs(plan.weapons.add) do add('+ weapon %s (id %s)', w.name, w.id) end
     for _, w in ipairs(plan.weapons.remove) do add('- weapon %s (id %s)', w.name, w.id) end
+    for _, a in ipairs(plan.ammo and plan.ammo.changes or {}) do add('~ ammo %s %d -> %d', a.kind, a.from, a.to) end
     for _, m in ipairs(plan.money) do add('~ %s %.2f -> %.2f', m.kind, m.from, m.to) end
     if plan.job then add('~ job restored to snapshot value') end
     for _, s in ipairs(plan.skipped) do add('! skipped %s: %s', s.name, s.reason) end

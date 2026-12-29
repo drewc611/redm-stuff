@@ -11,7 +11,20 @@ local conn = assert(require('luasql.mysql').mysql():connect(DB, os.getenv('DB_US
     os.getenv('DB_PASS') or '', os.getenv('DB_HOST') or '127.0.0.1', tonumber(os.getenv('DB_PORT') or 3306)))
 local schema = assert(io.open('tests/schema.sql')):read('a'):gsub('%-%-[^\n]*', '')
 local function sql(text) return assert(conn:execute(text)) end
-local function reset() for stmt in schema:gmatch('[^;]+') do if stmt:match('%S') then sql(stmt) end end end
+-- Set VORP_SCHEMA_LOADED=1 to run the VORP tests against a database that already holds the full official schema.
+local official = os.getenv('VORP_SCHEMA_LOADED')
+local function reset()
+    if official then
+        for _, t in ipairs({ 'character_inventories', 'items_crafted', 'loadout', 'items', 'characters', 'users' }) do
+            sql('DELETE FROM ' .. t)
+            pcall(sql, ('ALTER TABLE %s AUTO_INCREMENT = 1'):format(t))
+        end
+        sql("INSERT INTO users (identifier) VALUES ('steam:1'), ('steam:2')")
+        sql('DROP TABLE IF EXISTS rs_rollback_snapshots, rs_rollback_log')
+        return
+    end
+    for stmt in schema:gmatch('[^;]+') do if stmt:match('%S') then sql(stmt) end end
+end
 local function value(text)
     local cur = sql(text)
     local row = cur:fetch({}, 'n')
@@ -34,7 +47,7 @@ local function vorp()
     sql("INSERT INTO items (item, label) VALUES ('bread', 'Bread'), ('letter', 'Letter')")
     sql([[INSERT INTO characters (identifier, firstname, lastname, money, gold, rol, job, jobgrade, joblabel, multijobs)
         VALUES ('steam:1', 'Ada', 'Moss', 100.5, 2, 0, 'doctor', 3, 'Doctor', '[]'), ('steam:2', 'Bo', 'Reed', 5, 0, 0, 'none', 0, 'None', '[]')]])
-    sql([[INSERT INTO items_crafted (id, character_id, item_id, metadata, item_name) VALUES (10, 1, 1, '{}', 'bread'), (11, 1, 2, '{"text":"it''s mine?"}', 'letter')]])
+    sql([[INSERT INTO items_crafted (id, character_id, item_id, metadata, item_name, durability) VALUES (10, 1, 1, '{}', 'bread', NULL), (11, 1, 2, '{"text":"it''s mine?"}', 'letter', 42)]])
     sql("INSERT INTO character_inventories (character_id, item_crafted_id, amount, item_name, degradation, percentage) VALUES (1, 10, 5, 'bread', 1700, 80), (1, 11, 1, 'letter', NULL, NULL)")
     sql("INSERT INTO loadout (id, identifier, charidentifier, name, serial_number, label) VALUES (7, 'steam:1', 1, 'WEAPON_REVOLVER_CATTLEMAN', 'S7', 'Cattleman')")
     local live = {}
@@ -61,6 +74,7 @@ test('vorp: lost items and weapons come back exactly', function()
     eq(value("SELECT CONCAT_WS('/', amount, degradation, percentage) FROM character_inventories WHERE item_name = 'bread'"), '5/1700/80')
     eq(value([[SELECT JSON_UNQUOTE(JSON_EXTRACT(ic.metadata, '$.text')) FROM items_crafted ic JOIN character_inventories ci ON ci.item_crafted_id = ic.id WHERE ci.item_name = 'letter']]), "it's mine?")
     eq(value('SELECT CONCAT(id, serial_number, label) FROM loadout'), '7S7Cattleman')
+    eq(value("SELECT durability FROM items_crafted WHERE item_name = 'letter'"), '42')
     eq(value('SELECT COUNT(*) FROM rs_rollback_log'), '1')
     has(C.command(0, 'rb restore 1'), 'Nothing to restore')
 end)
@@ -75,7 +89,24 @@ test('vorp: merge returns only the shortfall and never lowers money', function()
     assert(not out:find('900'), 'money must not be lowered in merge mode')
     C.command(0, 'rb confirm')
     eq(value("SELECT SUM(amount) FROM character_inventories WHERE item_name = 'bread'"), '5')
-    eq(value('SELECT CONCAT(money, "/", gold) FROM characters WHERE charidentifier = 1'), '900/2')
+    eq(value('SELECT CONCAT(money, "/", gold) FROM characters WHERE charidentifier = 1'), '900.00/2.00')
+end)
+
+test('vorp: ammo follows weapons, and equal multijobs are not a change', function()
+    local C = vorp()
+    local function ammo(text) sql(("UPDATE characters SET ammo = '%s' WHERE charidentifier = 1"):format(text)) end
+    local function stored() return json.decode(value('SELECT ammo FROM characters WHERE charidentifier = 1')) end
+    ammo('{"AMMO_REVOLVER":30,"AMMO_ARROW":5}')
+    sql([[UPDATE characters SET multijobs = '{"a":{"grade":1},"b":{"grade":2}}' WHERE charidentifier = 1]])
+    C.command(0, 'rb snap 1')
+    ammo('{"AMMO_ARROW":9,"AMMO_RIFLE":2}')
+    sql([[UPDATE characters SET multijobs = '{"b":{"grade":2}, "a":{"grade":1}}' WHERE charidentifier = 1]])
+    has(C.command(0, 'rb restore 1 weapons,job'), 'ammo AMMO_REVOLVER 0 -> 30')
+    assert(not C.command(0, 'rb restore 1 job'):find('job restored'))
+    C.command(0, 'rb restore 1') C.command(0, 'rb confirm')
+    eq(stored().AMMO_REVOLVER, 30) eq(stored().AMMO_ARROW, 9) eq(stored().AMMO_RIFLE, 2)
+    C.command(0, 'rb restore 1 replace') has(C.command(0, 'rb confirm'), 'Restored.')
+    eq(stored().AMMO_ARROW, 5) eq(stored().AMMO_RIFLE, nil)
 end)
 
 test('vorp: items and guns that moved elsewhere are not duplicated', function()
@@ -97,11 +128,11 @@ test('vorp: replace removes gains, and the undo snapshot reverses it', function(
     local out = C.command(0, 'rb restore 1 replace items,weapons,money,job')
     has(out, '- 45x bread') has(out, '- weapon WEAPON_DUPED') has(out, 'job restored') has(out, 'until it restarts')
     has(C.command(0, 'rb confirm'), 'rb restore 2 replace')
-    eq(value('SELECT CONCAT_WS("/", money, job, jobgrade) FROM characters WHERE charidentifier = 1'), '100.5/doctor/3')
+    eq(value('SELECT CONCAT_WS("/", money, job, jobgrade) FROM characters WHERE charidentifier = 1'), '100.50/doctor/3')
     eq(value('SELECT COUNT(*) FROM loadout'), '1')
     C.command(0, 'rb restore 2 replace items,weapons,money,job')
     has(C.command(0, 'rb confirm'), 'Restored.')
-    eq(value('SELECT CONCAT_WS("/", money, job) FROM characters WHERE charidentifier = 1'), '99999/marshal')
+    eq(value('SELECT CONCAT_WS("/", money, job) FROM characters WHERE charidentifier = 1'), '99999.00/marshal')
     eq(value("SELECT SUM(amount) FROM character_inventories WHERE item_name = 'bread'"), '50')
     eq(value('SELECT COUNT(*) FROM loadout'), '2')
 end)
@@ -171,6 +202,8 @@ test('permissions: view does not allow restore', function()
     has(C.command(5, 'rb restore 1'), 'permission')
     has(C.command(5, 'rb confirm'), 'permission')
 end)
+
+if official then Cfx.finish() end
 
 ---------------------------------------------------------------- RSG
 local function rsg()

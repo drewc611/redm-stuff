@@ -34,7 +34,7 @@ end
 
 function Store.save(framework, charId, state, reason, pinned)
     local payload = json.encode({
-        money = state.money, job = state.job, items = state.items, weapons = state.weapons,
+        money = state.money, job = state.job, items = state.items, weapons = state.weapons, ammo = state.ammo,
     })
     local id = MySQL.insert.await([[INSERT INTO rs_rollback_snapshots (framework, char_id, account, char_name, reason, pinned, payload)
         VALUES (?, ?, ?, ?, ?, ?, ?)]], { framework, charId, state.account, state.name, reason, pinned and 1 or 0, payload })

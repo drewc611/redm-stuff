@@ -6,7 +6,7 @@ Three standalone RedM resources for things I couldn't find anyone shipping. The 
 
 | Resource | Does | Needs |
 | --- | --- | --- |
-| `rs_rollback` | Snapshots characters and restores lost items, weapons, money or job | oxmysql, and VORP or RSG |
+| `rs_rollback` | Snapshots characters and restores lost items, weapons (with loose ammo on VORP), money or job | oxmysql, and VORP or RSG |
 | `rs_pulse` | Warns about hitches, entity floods and high network ids | OneSync |
 | `rs_access` | Captions, on-screen sound cues, colour-safe palettes | Nothing (voice cues need Mumble-based voice, such as pma-voice) |
 

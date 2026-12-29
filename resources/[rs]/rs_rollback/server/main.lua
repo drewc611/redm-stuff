@@ -23,7 +23,7 @@ local function snapshot(charId, src, reason, pinned)
     local state = bridge.read(charId)
     if not state then return nil, 'character not found' end
     if src then bridge.overlay(state, src) end
-    local text = Plan.canonical({ state.money, state.job, state.items, state.weapons })
+    local text = Plan.canonical({ state.money, state.job, state.items, state.weapons, state.ammo or {} })
     if not pinned and lastState[charId] == text then return nil, 'unchanged' end
     local id = Store.save(bridge.name, charId, state, reason, pinned)
     lastState[charId] = text
