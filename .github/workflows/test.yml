@@ -1,0 +1,57 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_DATABASE: rs_test
+          MARIADB_USER: rs
+          MARIADB_PASSWORD: rs
+          MARIADB_RANDOM_ROOT_PASSWORD: '1'
+        ports: ['3306:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 20
+    env:
+      DB_USER: rs
+      DB_PASS: rs
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4 lua-sql-mysql lua-dkjson lua-check
+      - run: luacheck resources tests -q
+      - run: lua5.4 tests/rollback_test.lua
+      - run: lua5.4 tests/pulse_test.lua
+      - run: lua5.4 tests/access_test.lua
+      - run: lua5.4 tests/bridge_test.lua
+      - run: lua5.4 tests/selftest_test.lua
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: node tests/ui_test.js
+  bots:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: bots
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4 lua-dkjson
+      - run: npm ci --ignore-scripts
+      - run: npm audit --omit=dev --audit-level=high
+      - run: npm test

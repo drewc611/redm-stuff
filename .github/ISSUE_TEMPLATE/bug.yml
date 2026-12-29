@@ -1,0 +1,31 @@
+name: Bug report
+description: Something doesn't work
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: Remove tokens, webhook URLs, licence ids and IP addresses from anything you paste.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Which part?
+      options: [rs_rollback, rs_pulse, rs_access, rs_bridge, rs_selftest, Staff bot, Community bot]
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+      description: Include the steps to make it happen again.
+    validations: { required: true }
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      placeholder: redm-stuff 0.1.0, server artifact 12345, VORP or RSG version
+    validations: { required: true }
+  - type: textarea
+    id: log
+    attributes:
+      label: Console output
+      description: Include the output of rs_selftest if the problem is with a server resource.
+      render: text

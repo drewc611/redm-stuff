@@ -1,0 +1,14 @@
+name: Feature request
+description: Something your server needs
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What problem does this solve?
+      description: Say what happens on your server today, before the solution you have in mind.
+    validations: { required: true }
+  - type: textarea
+    id: existing
+    attributes:
+      label: Which existing scripts did you try, and what was missing?
