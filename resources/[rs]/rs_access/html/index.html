@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Accessibility</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="cues" aria-hidden="true"></div>
+<div id="captions" role="log" aria-live="polite"></div>
+
+<form id="menu" role="dialog" aria-labelledby="title" hidden>
+  <h1 id="title">Accessibility</h1>
+
+  <label class="row"><span>Captions</span><input type="checkbox" name="captions"></label>
+  <label class="row"><span>Show gunfire and other sounds</span><input type="checkbox" name="gunfire"></label>
+  <label class="row"><span>Show nearby voices</span><input type="checkbox" name="voice"></label>
+  <label class="row"><span>Reduce motion</span><input type="checkbox" name="reducedMotion"></label>
+  <label class="row"><span>Text size</span><input type="range" name="scale" min="0.8" max="2" step="0.1"></label>
+  <label class="row"><span>Caption background</span><input type="range" name="background" min="0" max="1" step="0.1"></label>
+  <label class="row"><span>Colours</span>
+    <select name="palette">
+      <option value="standard">Standard</option>
+      <option value="redgreen">Red-green safe</option>
+      <option value="blueyellow">Blue-yellow safe</option>
+      <option value="contrast">High contrast</option>
+    </select>
+  </label>
+
+  <div class="buttons">
+    <button type="button" id="preview">Show an example</button>
+    <button type="submit">Close</button>
+  </div>
+</form>
+<script src="app.js"></script>
+</body>
+</html>

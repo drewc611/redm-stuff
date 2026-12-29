@@ -1,1 +1,100 @@
 # redm-stuff
+
+Three standalone RedM resources for things I couldn't find anyone shipping. The search behind them is in [docs/RESEARCH.md](docs/RESEARCH.md).
+
+**Status:** the logic is tested outside the game, and rollback is tested against a real MariaDB. None of it has run on a live RedM server yet. Try it on a test server and a copy of your database first.
+
+| Resource | Does | Needs |
+| --- | --- | --- |
+| `rs_rollback` | Snapshots characters and restores lost items, weapons, money or job | oxmysql, and VORP or RSG |
+| `rs_pulse` | Warns about hitches, entity floods and high network ids | OneSync |
+| `rs_access` | Captions, on-screen sound cues, colour-safe palettes | Nothing (voice cues need Mumble-based voice, such as pma-voice) |
+
+## Install
+
+Copy `resources/[rs]` into your server's `resources` folder, then in `server.cfg`, after your framework:
+
+```cfg
+ensure rs_rollback
+ensure rs_pulse
+ensure rs_access
+
+add_ace group.admin rs_rollback.view allow
+add_ace group.admin rs_rollback.restore allow
+add_ace group.admin rs_pulse.view allow
+add_ace group.admin rs_pulse.clear allow
+
+# Optional. Use "set", never "setr": setr sends the value to every player.
+set rs_rollback_webhook "https://discord.com/api/webhooks/..."
+set rs_pulse_webhook "https://discord.com/api/webhooks/..."
+set rs_pulse_token "a long random string"
+```
+
+Tables are created on first start.
+
+## rs_rollback
+
+It takes a snapshot when a character loads, every 15 minutes if anything changed, and after they disconnect.
+
+```
+/rb find ada moss            look up a character id
+/rb list 42                  snapshots for character 42 (or #7 for online player 7)
+/rb restore 318              preview: give back missing items and weapons
+/rb restore 318 replace items,weapons,money,job
+/rb confirm                  apply the preview
+/rb snap 42                  take a snapshot now
+```
+
+`merge` (the default) only gives back what's missing and never lowers a balance. `replace` also removes everything gained since the snapshot, which is what you want after a dupe.
+
+Restores only run while the player is offline, because VORP and RSG would overwrite them on the next save. Each one is a single database transaction, and it saves a snapshot first so you can undo it.
+
+It won't restore an item or weapon it can see somewhere else. There are limits to what it can see:
+
+- VORP creates a new item id when players hand each other items, so a snapshot can't tell "gave it away" from "lost it". Read the preview.
+- RSG items without a serial have the same problem.
+- Stash contents, horses and wagons aren't covered.
+- On VORP, removed weapons can stay in `vorp_inventory`'s memory until it restarts.
+
+From another resource: `exports.rs_rollback:CreateSnapshot(charId, 'before_heist')`.
+
+## rs_pulse
+
+```
+/pulse                 current numbers
+/pulse owners          who the entities belong to
+/pulse models          most common models
+/pulse clear 12        delete everything player 12 created, including their horse
+```
+
+Limits live in `config.lua`. Run it for a few normal evenings before trusting the defaults, since they're starting points and not measurements. Blocking spawns is off until you set `Spawn.BlockAt`.
+
+With `rs_pulse_token` set, Prometheus can scrape `http://your-server:30120/rs_pulse/metrics` using that bearer token. Other resources can listen for the server event `rs_pulse:alert`.
+
+## rs_access
+
+Players type `/access`. Gunfire and voice cues are off until a player turns them on. A cue shows one of eight directions, never a distance or a name.
+
+```lua
+-- client
+exports.rs_access:Caption('The train is leaving.', 'Conductor')
+exports.rs_access:SoundCue('Train whistle', x, y, z)
+exports.rs_access:GetColor('danger')
+
+-- server, to one player or -1 for everyone
+exports.rs_access:Caption(source, 'The bank is closed.', 'Teller')
+```
+
+Captions only appear for scripts that call `Caption`. It doesn't transcribe voice chat or the game's own dialogue. Any player can turn cues on, so if you think they help in fights, lower `GunfireRange`.
+
+## Tests
+
+```
+luacheck resources tests
+lua5.4 tests/rollback_test.lua     # DB_USER, DB_PASS, DB_NAME (default rs_test). Drops and recreates its tables!
+lua5.4 tests/pulse_test.lua
+lua5.4 tests/access_test.lua
+node tests/ui_test.js              # needs Playwright
+```
+
+Never point the rollback test at a real server database: it drops `characters`, `players` and the inventory tables.

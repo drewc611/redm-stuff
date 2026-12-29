@@ -1,0 +1,159 @@
+-- Pure functions: no natives and no database, so tests/ can run them under plain Lua.
+Plan = {}
+
+-- Stable text form of any JSON-like value. Key order never matters and 1 equals 1.0.
+function Plan.canonical(v)
+    local t = type(v)
+    if t == 'table' then
+        local keys = {}
+        for k in pairs(v) do keys[#keys + 1] = k end
+        table.sort(keys, function(a, b)
+            return tostring(a) < tostring(b)
+        end)
+        local out = {}
+        for i, k in ipairs(keys) do
+            out[i] = tostring(k) .. '=' .. Plan.canonical(v[k])
+        end
+        return '{' .. table.concat(out, ',') .. '}'
+    elseif t == 'number' then
+        return ('%.10g'):format(v)
+    elseif t == 'string' then
+        return ('%q'):format(v)
+    end
+    return tostring(v)
+end
+
+-- Two items with the same key are interchangeable. A weapon serial identifies one physical object.
+function Plan.itemKey(item)
+    local meta = item.meta or {}
+    if meta.serie then return item.name .. '#' .. tostring(meta.serie) end
+    local kept = {}
+    for k, v in pairs(meta) do
+        if not Config.IgnoreMeta[k] then kept[k] = v end
+    end
+    return item.name .. Plan.canonical(kept)
+end
+
+local function totals(items)
+    local sum = {}
+    for _, item in ipairs(items) do
+        local key = Plan.itemKey(item)
+        sum[key] = (sum[key] or 0) + item.amount
+    end
+    return sum
+end
+
+-- Walks `source` and takes entries until each key's quota is used up, keeping original stack sizes.
+local function take(source, quota)
+    local out = {}
+    for _, item in ipairs(source) do
+        local key = Plan.itemKey(item)
+        local left = quota[key] or 0
+        if left > 0 then
+            local amount = math.min(item.amount, left)
+            quota[key] = left - amount
+            out[#out + 1] = { item = item, amount = amount }
+        end
+    end
+    return out
+end
+
+-- merge:   only give back what is missing. Never takes anything away.
+-- replace: also remove whatever the character has gained since the snapshot.
+function Plan.items(current, wanted, mode)
+    local have, want = totals(current), totals(wanted)
+    local missing, surplus = {}, {}
+    for key, n in pairs(want) do missing[key] = n - (have[key] or 0) end
+    for key, n in pairs(have) do surplus[key] = n - (want[key] or 0) end
+    return {
+        add = take(wanted, missing),
+        remove = mode == 'replace' and take(current, surplus) or {},
+    }
+end
+
+function Plan.weapons(current, wanted, mode)
+    local have, want, plan = {}, {}, { add = {}, remove = {} }
+    for _, w in ipairs(current) do have[w.id] = true end
+    for _, w in ipairs(wanted) do
+        want[w.id] = true
+        if not have[w.id] then plan.add[#plan.add + 1] = w end
+    end
+    if mode == 'replace' then
+        for _, w in ipairs(current) do
+            if not want[w.id] then plan.remove[#plan.remove + 1] = w end
+        end
+    end
+    return plan
+end
+
+-- merge only ever raises a balance.
+function Plan.money(current, wanted, mode)
+    local changes = {}
+    for kind, target in pairs(wanted) do
+        local now = tonumber(current[kind]) or 0
+        target = tonumber(target)
+        if target and (mode == 'replace' and target ~= now or target > now) then
+            changes[#changes + 1] = { kind = kind, from = now, to = target }
+        end
+    end
+    table.sort(changes, function(a, b) return a.kind < b.kind end)
+    return changes
+end
+
+function Plan.build(current, snapshot, mode, parts)
+    local plan = {
+        mode = mode,
+        parts = parts,
+        items = { add = {}, remove = {} },
+        weapons = { add = {}, remove = {} },
+        money = {},
+        skipped = {},
+    }
+    if parts.items then plan.items = Plan.items(current.items, snapshot.items, mode) end
+    if parts.weapons then plan.weapons = Plan.weapons(current.weapons, snapshot.weapons, mode) end
+    if parts.money then plan.money = Plan.money(current.money, snapshot.money, mode) end
+    if parts.job and Plan.canonical(current.job) ~= Plan.canonical(snapshot.job) then plan.job = snapshot.job end
+    return plan
+end
+
+function Plan.isEmpty(plan)
+    return #plan.items.add == 0 and #plan.items.remove == 0
+        and #plan.weapons.add == 0 and #plan.weapons.remove == 0
+        and #plan.money == 0 and plan.job == nil
+end
+
+function Plan.describe(plan)
+    local lines = {}
+    local function add(fmt, ...) lines[#lines + 1] = fmt:format(...) end
+    for _, e in ipairs(plan.items.add) do add('+ %dx %s', e.amount, e.item.name) end
+    for _, e in ipairs(plan.items.remove) do add('- %dx %s', e.amount, e.item.name) end
+    for _, w in ipairs(plan.weapons.add) do add('+ weapon %s (id %s)', w.name, w.id) end
+    for _, w in ipairs(plan.weapons.remove) do add('- weapon %s (id %s)', w.name, w.id) end
+    for _, m in ipairs(plan.money) do add('~ %s %.2f -> %.2f', m.kind, m.from, m.to) end
+    if plan.job then add('~ job restored to snapshot value') end
+    for _, s in ipairs(plan.skipped) do add('! skipped %s: %s', s.name, s.reason) end
+    return lines
+end
+
+-- "/rb restore 12 replace items,money" -> mode, parts, error
+function Plan.parseOptions(args, first)
+    local mode, parts = 'merge', nil
+    local valid = { items = true, weapons = true, money = true, job = true }
+    for i = first, #args do
+        local arg = args[i]:lower()
+        if arg == 'merge' or arg == 'replace' then
+            mode = arg
+        else
+            parts = parts or {}
+            for name in arg:gmatch('[^,]+') do
+                if not valid[name] then return nil, nil, ('unknown option "%s"'):format(name) end
+                parts[name] = true
+            end
+        end
+    end
+    if not parts then
+        parts = {}
+        for _, name in ipairs(Config.DefaultParts) do parts[name] = true end
+    end
+    return mode, parts
+end

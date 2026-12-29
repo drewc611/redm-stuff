@@ -1,0 +1,33 @@
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_DATABASE: rs_test
+          MARIADB_USER: rs
+          MARIADB_PASSWORD: rs
+          MARIADB_RANDOM_ROOT_PASSWORD: '1'
+        ports: ['3306:3306']
+        options: --health-cmd "healthcheck.sh --connect --innodb_initialized" --health-interval 5s --health-retries 20
+    env:
+      DB_USER: rs
+      DB_PASS: rs
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4 lua-sql-mysql lua-dkjson lua-check
+      - run: luacheck resources tests -q
+      - run: lua5.4 tests/rollback_test.lua
+      - run: lua5.4 tests/pulse_test.lua
+      - run: lua5.4 tests/access_test.lua
+      - run: npm install --no-save playwright && npx playwright install --with-deps chromium
+      - run: node tests/ui_test.js

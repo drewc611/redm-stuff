@@ -1,0 +1,322 @@
+local bridge
+local active = {}      -- [src] = { id, account, name }
+local lastState = {}   -- [charId] = canonical text of the last snapshot, to skip unchanged characters
+local lastSeen = {}    -- [account] = os.time() of the last disconnect
+local connecting = {}  -- [account] = os.time() of a connection that has passed our check but has not joined yet
+local restoring = {}   -- [account] = true while a restore is being written
+local pending = {}     -- [actor] = previewed restore waiting for /rb confirm
+
+local function log(fmt, ...) print(('[rs_rollback] ' .. fmt):format(...)) end
+
+local function webhook(title, lines)
+    local url = GetConvar('rs_rollback_webhook', '')
+    if url == '' then return end
+    PerformHttpRequest(url, function(status)
+        if status < 200 or status >= 300 then log('Discord webhook failed with status %s', status) end
+    end, 'POST', json.encode({
+        embeds = { { title = title, description = table.concat(lines, '\n'):sub(1, 3900) } },
+        allowed_mentions = { parse = {} },
+    }), { ['Content-Type'] = 'application/json' })
+end
+
+local function snapshot(charId, src, reason, pinned)
+    local state = bridge.read(charId)
+    if not state then return nil, 'character not found' end
+    if src then bridge.overlay(state, src) end
+    local text = Plan.canonical({ state.money, state.job, state.items, state.weapons })
+    if not pinned and lastState[charId] == text then return nil, 'unchanged' end
+    local id = Store.save(bridge.name, charId, state, reason, pinned)
+    lastState[charId] = text
+    return id, nil, state
+end
+
+local function try(what, fn, ...)
+    local result = table.pack(pcall(fn, ...))
+    if not result[1] then
+        log('%s failed: %s', what, result[2])
+        return nil, 'internal error, see the server console'
+    end
+    return table.unpack(result, 2, result.n)
+end
+
+local function onLoaded(src)
+    src = tonumber(src)
+    CreateThread(function()
+        Wait(2000) -- let the framework finish building the character
+        local who = bridge.identify(src)
+        if not who or not GetPlayerName(src) then return end
+        active[src] = who
+        try('load snapshot', snapshot, who.id, src, 'load')
+    end)
+end
+
+local function accountOnline(account)
+    for _, src in ipairs(GetPlayers()) do
+        for _, identifier in ipairs(GetPlayerIdentifiers(src)) do
+            if identifier == account then return true end
+        end
+    end
+    return false
+end
+
+-- A restore written while the framework holds the character in memory would be overwritten by its next save.
+local function blockedReason(account)
+    if accountOnline(account) then
+        return 'the player is online. Ask them to disconnect, or kick them, then try again'
+    end
+    local joined = connecting[account]
+    if joined and os.time() - joined < 300 then return 'the player is connecting right now' end
+    local left = lastSeen[account]
+    if left and os.time() - left < Config.OfflineSeconds then
+        return ('the player just left. Wait %d more seconds'):format(Config.OfflineSeconds - (os.time() - left))
+    end
+end
+
+local function computePlan(snap, mode, parts)
+    local current = bridge.read(snap.char_id)
+    if not current then return nil, 'the character no longer exists' end
+    local plan = Plan.build(current, snap.state, mode, parts)
+    bridge.check(snap.char_id, plan, current)
+    return plan, nil, current
+end
+
+local function restore(request, actorName)
+    local snap = request.snap
+    local reason = blockedReason(snap.account)
+    if reason then return nil, reason end
+    if restoring[snap.account] then return nil, 'another restore is already running for this account' end
+    restoring[snap.account] = true
+
+    local undoId, err = try('restore', function()
+        local plan, problem, current = computePlan(snap, request.mode, request.parts)
+        if not plan then return nil, problem end
+        if table.concat(Plan.describe(plan), '\n') ~= request.preview then
+            return nil, 'the character changed since the preview. Run /rb restore again'
+        end
+        local undo, failed = snapshot(snap.char_id, nil, 'pre_restore', true)
+        if not undo then return nil, failed end
+        local queries = bridge.queries(snap.char_id, plan, current)
+        queries[#queries + 1] = Store.logQuery(snap.id, undo, snap.char_id, actorName, Plan.describe(plan))
+        reason = blockedReason(snap.account)
+        if reason then return nil, reason end
+        if not MySQL.transaction.await(queries) then
+            return nil, 'the database rejected the restore. Nothing was changed'
+        end
+        lastState[snap.char_id] = nil
+        return undo
+    end)
+    restoring[snap.account] = nil
+    return undoId, err
+end
+
+AddEventHandler('playerConnecting', function(_, _, deferrals)
+    local src = source
+    local ids = GetPlayerIdentifiers(src)
+    local function busy()
+        for _, id in ipairs(ids) do
+            if restoring[id] then return true end
+        end
+        return false
+    end
+    for _, id in ipairs(ids) do connecting[id] = os.time() end
+    if not busy() then return end
+    deferrals.defer()
+    Wait(0)
+    deferrals.update('A character restore is being written. One moment.')
+    while busy() do Wait(250) end
+    deferrals.done()
+end)
+
+AddEventHandler('playerJoining', function()
+    for _, id in ipairs(GetPlayerIdentifiers(source)) do connecting[id] = nil end
+end)
+
+AddEventHandler('playerDropped', function()
+    local src = tonumber(source)
+    for _, id in ipairs(GetPlayerIdentifiers(src)) do
+        connecting[id] = nil
+        lastSeen[id] = os.time()
+    end
+    pending[src] = nil
+    local who = active[src]
+    active[src] = nil
+    if not who then return end
+    CreateThread(function()
+        Wait(Config.DropDelayMs)
+        try('drop snapshot', snapshot, who.id, nil, 'drop')
+        for _, other in pairs(active) do
+            if other.id == who.id then return end
+        end
+        lastState[who.id] = nil
+    end)
+end)
+
+local function allowed(src, action)
+    return src == 0 or IsPlayerAceAllowed(tostring(src), 'rs_rollback.' .. action)
+end
+
+local function reply(src, lines)
+    if type(lines) == 'string' then lines = { lines } end
+    if src == 0 then
+        for _, line in ipairs(lines) do print(line) end
+    else
+        TriggerClientEvent('rs_rollback:print', src, lines)
+    end
+end
+
+-- "#12" is an online server id, anything else is a character id.
+local function resolve(text)
+    if not text then return nil end
+    local serverId = text:match('^#(%d+)$')
+    if serverId then
+        local who = active[tonumber(serverId)]
+        return who and who.id, tonumber(serverId)
+    end
+    for src, who in pairs(active) do
+        if who.id == text then return text, src end
+    end
+    return text
+end
+
+local commands = {}
+
+function commands.find(src, args)
+    local text = table.concat(args, ' ', 2)
+    if #text < 2 then return reply(src, 'Usage: /rb find <part of character name>') end
+    local lines = {}
+    for _, row in ipairs(bridge.find(text)) do lines[#lines + 1] = ('%s  %s'):format(row.id, row.name) end
+    reply(src, #lines > 0 and lines or 'No character found.')
+end
+
+function commands.list(src, args)
+    local charId = resolve(args[2])
+    if not charId then return reply(src, 'Usage: /rb list <character id or #server id>') end
+    local lines = {}
+    for _, row in ipairs(Store.list(bridge.name, charId)) do
+        local state = json.decode(row.payload)
+        local money = {}
+        for kind, amount in pairs(state.money) do money[#money + 1] = ('%s %.2f'):format(kind, tonumber(amount) or 0) end
+        table.sort(money)
+        lines[#lines + 1] = ('[%d] %dh%02dm ago, %s, %d items, %d weapons, %s'):format(
+            row.id, row.age // 60, row.age % 60, row.reason, #state.items, #state.weapons, table.concat(money, ', '))
+    end
+    reply(src, #lines > 0 and lines or 'No snapshots for that character.')
+end
+
+function commands.snap(src, args)
+    local charId, online = resolve(args[2])
+    if not charId then return reply(src, 'Usage: /rb snap <character id or #server id>') end
+    local id, err = snapshot(charId, online, 'manual', true)
+    reply(src, id and ('Saved snapshot %d.'):format(id) or ('Not saved: ' .. err))
+end
+
+function commands.restore(src, args)
+    local snapId = math.tointeger(tonumber(args[2]))
+    if not snapId then return reply(src, 'Usage: /rb restore <snapshot id> [merge|replace] [items,weapons,money,job]') end
+    local mode, parts, err = Plan.parseOptions(args, 3)
+    if not mode then return reply(src, err) end
+    local snap = Store.get(bridge.name, snapId)
+    if not snap then return reply(src, 'No snapshot with that id.') end
+    local plan, problem = computePlan(snap, mode, parts)
+    if not plan then return reply(src, 'Cannot restore: ' .. problem) end
+
+    local changes = Plan.describe(plan)
+    local lines = { ('Preview: %s, snapshot %d, mode %s'):format(snap.char_name, snap.id, mode) }
+    for _, line in ipairs(changes) do lines[#lines + 1] = line end
+    if Plan.isEmpty(plan) then
+        lines[#lines + 1] = 'Nothing to restore.'
+        return reply(src, lines)
+    end
+    for _, note in ipairs(bridge.notes(plan)) do lines[#lines + 1] = 'NOTE: ' .. note end
+    local blocked = blockedReason(snap.account)
+    if blocked then lines[#lines + 1] = 'Not possible yet: ' .. blocked .. '.' end
+    lines[#lines + 1] = ('Type /%s confirm within %d seconds to apply.'):format(Config.Command, Config.ConfirmSeconds)
+    pending[src] = {
+        snap = snap, mode = mode, parts = parts, preview = table.concat(changes, '\n'), expires = os.time() + Config.ConfirmSeconds,
+    }
+    reply(src, lines)
+end
+
+function commands.confirm(src)
+    local request = pending[src]
+    if not request or os.time() > request.expires then
+        pending[src] = nil
+        return reply(src, 'Nothing to confirm. Run /rb restore first.')
+    end
+    local actor = src == 0 and 'console'
+        or ('%s (%s)'):format(GetPlayerName(src), GetPlayerIdentifierByType(tostring(src), 'license') or '?')
+    local undoId, err = restore(request, actor)
+    if not undoId then return reply(src, 'Not restored: ' .. err .. '.') end
+    pending[src] = nil
+    log('%s restored snapshot %d for character %s, undo snapshot %d', actor, request.snap.id, request.snap.char_id, undoId)
+    webhook('Character restored', {
+        'By: ' .. (src == 0 and 'console' or GetPlayerName(src)),
+        ('Character: %s (%s)'):format(request.snap.char_name, request.snap.char_id),
+        ('Snapshot %d, mode %s, undo with snapshot %d'):format(request.snap.id, request.mode, undoId),
+        request.preview,
+    })
+    reply(src, ('Restored. To undo: /%s restore %d replace items,weapons,money,job'):format(Config.Command, undoId))
+end
+
+local NEEDS = { find = 'view', list = 'view', snap = 'restore', restore = 'restore', confirm = 'restore' }
+
+local function start()
+    RegisterCommand(Config.Command, function(src, args)
+        local name = (args[1] or ''):lower()
+        if not allowed(src, NEEDS[name] or 'view') then return reply(src, 'You do not have permission to do that.') end
+        if not commands[name] then return reply(src, ('Usage: /%s find | list | snap | restore | confirm'):format(Config.Command)) end
+        CreateThread(function()
+            local ok, err = pcall(commands[name], src, args)
+            if not ok then
+                log('/%s %s failed: %s', Config.Command, name, err)
+                reply(src, 'That failed. See the server console.')
+            end
+        end)
+    end, false)
+
+    exports('CreateSnapshot', function(charId, reason)
+        local id, online = resolve(tostring(charId))
+        if not id then return nil, 'character not online' end
+        return try('exported snapshot', snapshot, id, online, tostring(reason or 'export'):sub(1, 40), true)
+    end)
+
+    bridge.watch(onLoaded)
+    for _, src in ipairs(GetPlayers()) do onLoaded(src) end -- resource restarted with players online
+
+    CreateThread(function()
+        while true do
+            Wait(Config.IntervalMinutes * 60000)
+            local list = {}
+            for src in pairs(active) do list[#list + 1] = src end
+            for _, src in ipairs(list) do
+                -- Ask the framework again: the player may have switched character.
+                local who = active[src] and bridge.identify(src)
+                if who then
+                    active[src] = who
+                    try('periodic snapshot', snapshot, who.id, src, 'periodic')
+                end
+                Wait(100)
+            end
+            try('prune', Store.prune)
+        end
+    end)
+end
+
+CreateThread(function()
+    local order = Config.Framework == 'auto' and { 'vorp', 'rsg' } or { Config.Framework }
+    while not bridge do
+        for _, name in ipairs(order) do
+            local candidate = Bridges[name]
+            if not candidate then return log('unknown framework "%s" in config.lua', name) end
+            if GetResourceState(candidate.resource) == 'started' then bridge = candidate break end
+        end
+        if not bridge then Wait(1000) end
+    end
+    while GetResourceState('oxmysql') ~= 'started' do Wait(500) end
+    local ok, err = bridge.init()
+    if not ok then return log('disabled: %s', err) end
+    Store.init()
+    Store.prune()
+    start()
+    log('ready, using %s', bridge.name)
+end)
