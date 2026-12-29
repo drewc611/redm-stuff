@@ -22,6 +22,9 @@ export const commands = [
       .addStringOption((o) => o.setName('name').setDescription('Part of the name').setMinLength(2).setMaxLength(50).setRequired(true)))
     .addSubcommand((s) => s.setName('list').setDescription('List snapshots for a character')
       .addStringOption((o) => o.setName('character').setDescription('Character id, or #7 for online player 7').setMaxLength(64).setRequired(true)))
+    .addSubcommand((s) => s.setName('gains').setDescription('Who gained the most, for finding dupes')
+      .addIntegerOption((o) => o.setName('hours').setDescription('How far back, default 24').setMinValue(1).setMaxValue(720))
+      .addStringOption((o) => o.setName('name').setDescription('A balance, item or weapon name. Default: all balances').setMaxLength(60)))
     .addSubcommand((s) => s.setName('snap').setDescription('Take a snapshot now')
       .addStringOption((o) => o.setName('character').setDescription('Character id, or #7 for online player 7').setMaxLength(64).setRequired(true)))
     .addSubcommand((s) => s.setName('restore').setDescription('Preview a restore, then confirm it')
@@ -108,6 +111,7 @@ export function createHandler({ bridge, viewRoles, manageRoles, log }) {
       const args = {
         find: () => [options.getString('name', true)],
         list: () => [options.getString('character', true)],
+        gains: () => [String(options.getInteger('hours') ?? 24), options.getString('name')].filter(Boolean),
         snap: () => [options.getString('character', true)],
         restore: () => [String(options.getInteger('snapshot', true)), options.getString('mode') ?? 'merge', options.getString('parts') ?? 'items,weapons'],
       }[sub]();

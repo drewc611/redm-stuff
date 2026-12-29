@@ -121,6 +121,28 @@ function Plan.ammo(current, wanted, mode)
     return { result = result, changes = changes }
 end
 
+-- Everything countable in a snapshot, as { name = total }. Balances are prefixed with $.
+function Plan.totals(state)
+    local sums = {}
+    local function add(name, n) sums[name] = (sums[name] or 0) + (tonumber(n) or 0) end
+    for kind, n in pairs(state.money or {}) do add('$' .. kind, n) end
+    for _, item in ipairs(state.items or {}) do add(item.name, item.amount) end
+    for _, weapon in ipairs(state.weapons or {}) do add(weapon.name, 1) end
+    return sums
+end
+
+-- What grew between two snapshots. `wanted` is a balance, item or weapon name; without it, only balances count.
+function Plan.gains(before, after, wanted)
+    local from, list = Plan.totals(before), {}
+    for name, now in pairs(Plan.totals(after)) do
+        local plain = name:gsub('^%$', '')
+        local match = wanted and plain:lower() == wanted:lower() or not wanted and name:sub(1, 1) == '$'
+        local was = from[name] or 0
+        if match and now > was then list[#list + 1] = { name = plain, from = was, to = now, gain = now - was } end
+    end
+    return list
+end
+
 function Plan.build(current, snapshot, mode, parts)
     local plan = {
         mode = mode,

@@ -4,7 +4,7 @@ allow_defined_top = true
 exclude_files = { 'tests/cfx.lua' }
 globals = { 'exports', 'source' }
 read_globals = {
-    'json', 'MySQL', 'vector3', 'Wait', 'CreateThread', 'AddEventHandler', 'RegisterNetEvent', 'TriggerEvent', 'TriggerClientEvent', 'RegisterCommand',
+    'json', 'MySQL', 'promise', 'Citizen', 'vector3', 'Wait', 'CreateThread', 'AddEventHandler', 'RegisterNetEvent', 'TriggerEvent', 'TriggerClientEvent', 'RegisterCommand',
     'GetConvar', 'GetPlayers', 'GetPlayerName', 'GetPlayerIdentifiers', 'GetPlayerIdentifierByType', 'GetPlayerPing', 'GetPlayerPed', 'GetPlayerServerId',
     'GetActivePlayers', 'GetGamePool', 'IsPlayerAceAllowed', 'GetResourceState', 'GetCurrentResourceName', 'GetGameTimer', 'PerformHttpRequest', 'CancelEvent', 'DropPlayer',
     'SetHttpHandler', 'DoesEntityExist', 'DeleteEntity', 'IsPedAPlayer', 'IsPedShooting', 'GetEntityType', 'GetEntityModel', 'GetEntityCoords', 'GetAllPeds',

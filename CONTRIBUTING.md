@@ -8,5 +8,5 @@ Logic that doesn't need the game goes in its own file (`plan.lua`, `core.lua`, `
 
 ## Releasing
 
-1. Set the same version in all four `fxmanifest.lua` files and in `bots/package.json` and its lockfile, and move the changelog entries under it.
+1. Set the same version in every `fxmanifest.lua` and in `bots/package.json` and its lockfile, and move the changelog entries under it.
 2. Merge, then `git tag v0.1.0 && git push origin v0.1.0`. The release workflow checks the versions and publishes the zip.

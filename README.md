@@ -10,6 +10,7 @@ RedM resources for things I couldn't find anyone shipping, and two Discord bots 
 | `rs_pulse` | Warns about hitches, entity floods and high network ids | OneSync |
 | `rs_access` | Captions, on-screen sound cues, colour-safe palettes | Nothing (voice cues need Mumble-based voice, such as pma-voice) |
 | `rs_bridge` | Lets the staff Discord bot reach the server | The staff bot |
+| `rs_selftest` | Checks the others on your live server | oxmysql |
 | [`bots/`](bots/README.md) | Staff bot (health, kick, announce, rollback) and community bot (whitelist applications, tickets) | Node 22 |
 
 ## Install
@@ -36,6 +37,16 @@ set rs_bridge_token "at least 32 random characters"
 
 Tables are created on first start.
 
+Then check it on your server. In the server console, with a character online if you can:
+
+```
+ensure rs_selftest
+rs_selftest
+stop rs_selftest
+```
+
+It prints PASS, FAIL or SKIP for each check, with what to fix. It doesn't change player data, and saves one extra snapshot.
+
 ## rs_rollback
 
 It takes a snapshot when a character loads, every 15 minutes if anything changed, and after they disconnect.
@@ -43,6 +54,8 @@ It takes a snapshot when a character loads, every 15 minutes if anything changed
 ```
 /rb find ada moss            look up a character id
 /rb list 42                  snapshots for character 42 (or #7 for online player 7)
+/rb gains                    who gained the most money in the last 24 hours
+/rb gains 6 goldbar          who gained the most of one item, weapon or balance
 /rb restore 318              preview: give back missing items and weapons
 /rb restore 318 replace items,weapons,money,job
 /rb confirm                  apply the preview
@@ -50,6 +63,8 @@ It takes a snapshot when a character loads, every 15 minutes if anything changed
 ```
 
 `merge` (the default) only gives back what's missing and never lowers a balance. `replace` also removes everything gained since the snapshot, which is what you want after a dupe.
+
+After a dupe, start with `/rb gains`. Each line names the snapshot from before the gain, which is the one to restore with `replace`. A big gain isn't proof: it also shows honest trades and paydays. Online players can be up to 15 minutes behind.
 
 Restores only run while the player is offline, because VORP and RSG would overwrite them on the next save. Each one is a single database transaction, and it saves a snapshot first so you can undo it.
 
@@ -103,7 +118,8 @@ lua5.4 tests/rollback_test.lua     # DB_USER, DB_PASS, DB_NAME (default rs_test)
 lua5.4 tests/pulse_test.lua
 lua5.4 tests/access_test.lua
 lua5.4 tests/bridge_test.lua
-cd bots && npm ci && npm test      # needs lua5.4 too: it runs the bot against the real rs_bridge code
+lua5.4 tests/selftest_test.lua
+cd bots && npm ci && npm test      # needs lua5.4 too: it runs the bots against a local Discord and the real rs_bridge code
 node tests/ui_test.js              # needs Playwright
 ```
 

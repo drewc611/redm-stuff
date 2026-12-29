@@ -35,6 +35,7 @@ jobs:
       - run: lua5.4 tests/pulse_test.lua
       - run: lua5.4 tests/access_test.lua
       - run: lua5.4 tests/bridge_test.lua
+      - run: lua5.4 tests/selftest_test.lua
       - run: npm install --no-save playwright && npx playwright install --with-deps chromium
       - run: node tests/ui_test.js
   bots:

@@ -57,6 +57,28 @@ function Store.list(framework, charId)
         FROM rs_rollback_snapshots WHERE framework = ? AND char_id = ? ORDER BY id DESC LIMIT 20]], { framework, charId }) or {}
 end
 
+-- For every character with a snapshot in the last `hours`: the newest one, and the one to compare it with.
+-- That is the last snapshot before the window, or the first inside it when nothing older is left.
+function Store.window(framework, hours)
+    return MySQL.query.await([[SELECT s.char_id, MAX(s.id) AS newest, COALESCE(
+            (SELECT MAX(o.id) FROM rs_rollback_snapshots o
+                WHERE o.framework = s.framework AND o.char_id = s.char_id AND o.created_at < NOW() - INTERVAL ? HOUR),
+            MIN(s.id)) AS oldest
+        FROM rs_rollback_snapshots s WHERE s.framework = ? AND s.created_at >= NOW() - INTERVAL ? HOUR
+        GROUP BY s.framework, s.char_id]], { hours, framework, hours }) or {}
+end
+
+function Store.states(ids)
+    local states = {}
+    local rows = MySQL.query.await(('SELECT id, char_name, payload FROM rs_rollback_snapshots WHERE id IN (%s)')
+        :format(('?'):rep(#ids, ', ')), ids) or {}
+    for _, row in ipairs(rows) do
+        states[row.id] = json.decode(row.payload)
+        states[row.id].name = row.char_name
+    end
+    return states
+end
+
 function Store.prune()
     MySQL.query.await([[DELETE FROM rs_rollback_snapshots WHERE (pinned = 0 AND created_at < NOW() - INTERVAL ? DAY)
         OR created_at < NOW() - INTERVAL ? DAY]], { Config.KeepDays, Config.KeepPinnedDays })

@@ -208,6 +208,45 @@ function commands.list(src, args)
     reply(src, #lines > 0 and lines or 'No snapshots for that character.')
 end
 
+function commands.gains(src, args)
+    local hours = math.tointeger(tonumber(args[2] or 24))
+    if not hours or hours < 1 or hours > 24 * Config.KeepPinnedDays then
+        return reply(src, 'Usage: /rb gains [hours, default 24] [balance, item or weapon name]')
+    end
+    local pairsFound, byName = {}, {}
+    for _, row in ipairs(Store.window(bridge.name, hours)) do
+        if row.newest ~= row.oldest then pairsFound[#pairsFound + 1] = row end
+    end
+    for first = 1, #pairsFound, 50 do -- in batches, so a busy server doesn't load every inventory at once
+        local ids = {}
+        for i = first, math.min(first + 49, #pairsFound) do
+            ids[#ids + 1] = pairsFound[i].oldest
+            ids[#ids + 1] = pairsFound[i].newest
+        end
+        local states = Store.states(ids)
+        for i = first, math.min(first + 49, #pairsFound) do
+            local row = pairsFound[i]
+            local before, after = states[row.oldest], states[row.newest]
+            for _, gain in ipairs(before and after and Plan.gains(before, after, args[3]) or {}) do
+                gain.line = ('  +%.2f  (%.2f -> %.2f)  %s, character %s, since snapshot %d'):format(
+                    gain.gain, gain.from, gain.to, after.name, row.char_id, row.oldest)
+                byName[gain.name] = byName[gain.name] or {}
+                table.insert(byName[gain.name], gain)
+            end
+        end
+        if first + 50 <= #pairsFound then Wait(0) end
+    end
+    local names, lines = {}, {}
+    for name in pairs(byName) do names[#names + 1] = name end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        table.sort(byName[name], function(a, b) return a.gain > b.gain end)
+        lines[#lines + 1] = ('%s, biggest gains in %d hours:'):format(name, hours)
+        for i = 1, math.min(#byName[name], args[3] and 15 or 5) do lines[#lines + 1] = byName[name][i].line end
+    end
+    reply(src, #lines > 0 and lines or ('Nobody gained that in the last %d hours.'):format(hours))
+end
+
 function commands.snap(src, args)
     local charId, online = resolve(args[2])
     if not charId then return reply(src, 'Usage: /rb snap <character id or #server id>') end
@@ -270,13 +309,13 @@ function commands.confirm(src)
     reply(src, ('Restored. To undo: /%s restore %d replace items,weapons,money,job'):format(Config.Command, undoId))
 end
 
-local NEEDS = { find = 'view', list = 'view', snap = 'restore', restore = 'restore', confirm = 'restore' }
+local NEEDS = { find = 'view', list = 'view', gains = 'view', snap = 'restore', restore = 'restore', confirm = 'restore' }
 
 local function start()
     RegisterCommand(Config.Command, function(src, args)
         local name = (args[1] or ''):lower()
         if not allowed(src, NEEDS[name] or 'view') then return reply(src, 'You do not have permission to do that.') end
-        if not commands[name] then return reply(src, ('Usage: /%s find | list | snap | restore | confirm'):format(Config.Command)) end
+        if not commands[name] then return reply(src, ('Usage: /%s find | list | gains | snap | restore | confirm'):format(Config.Command)) end
         CreateThread(function()
             local ok, err = pcall(commands[name], src, args)
             if not ok then

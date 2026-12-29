@@ -4,7 +4,7 @@ There are two, with separate tokens. The staff bot can change player data, so th
 
 | Bot | Does |
 | --- | --- |
-| Staff | `/health`, `/players`, `/kick`, `/announce`, `/rollback find, list, snap, restore` |
+| Staff | `/health`, `/players`, `/kick`, `/announce`, `/rollback find, list, gains, snap, restore` |
 | Community | Whitelist applications with staff review, and private support tickets |
 
 txAdmin's own bot already does the live status embed and whitelist commands, so these don't.
@@ -62,5 +62,7 @@ The bot stores nothing itself. Answers stay in the review channel until someone 
 Each ticket is a private thread in the ticket channel, one open per person. Closing it locks and archives the thread, so the conversation stays readable. Staff need the Manage Threads permission in that channel to see every ticket.
 
 ## Restores
+
+`/rollback gains` lists who gained the most and which snapshot to go back to.
 
 `/rollback restore` shows a preview that only you can see, with a confirm button that only you can press. The player has to be offline. If they aren't, the button stays so you can try again within 90 seconds. Every kick, announcement, snapshot and restore is posted to the log channel with the name of whoever did it.
