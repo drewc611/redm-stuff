@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security problem
+    url: https://github.com/drewc611/redm-stuff/security/advisories/new
+    about: Report it privately here. Please don't open a public issue.
