@@ -12,10 +12,11 @@ export const commands = [
 const button = (id, label, style) => new ButtonBuilder().setCustomId(id).setLabel(label).setStyle(style);
 const row = (...buttons) => new ActionRowBuilder().addComponents(buttons);
 
+// Reasons are capped at 400: five 1,000 character answers plus the reason must fit an embed's 6,000 character limit.
 function modal(id, title, inputs) {
-  return new ModalBuilder().setCustomId(id).setTitle(title).addLabelComponents(inputs.map(({ label, long }, i) => new LabelBuilder()
+  return new ModalBuilder().setCustomId(id).setTitle(title).addLabelComponents(inputs.map(({ label, long, max }, i) => new LabelBuilder()
     .setLabel(label)
-    .setTextInputComponent(new TextInputBuilder().setCustomId(`q${i}`).setMaxLength(long ? 1000 : 100).setRequired(true)
+    .setTextInputComponent(new TextInputBuilder().setCustomId(`q${i}`).setMaxLength(max ?? (long ? 1000 : 100)).setRequired(true)
       .setStyle(long ? TextInputStyle.Paragraph : TextInputStyle.Short))));
 }
 
@@ -143,7 +144,7 @@ export function createHandler({ settings, questions, getChannel }) {
     else if (action === 'approve') await decide(interaction, id, true);
     else if (action === 'deny') {
       needStaff(interaction);
-      await interaction.showModal(modal(`denied:${id}`, 'Deny application', [{ label: 'Reason, sent to the applicant', long: true }]));
+      await interaction.showModal(modal(`denied:${id}`, 'Deny application', [{ label: 'Reason, sent to the applicant', long: true, max: 400 }]));
     }
   };
 }

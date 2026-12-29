@@ -71,6 +71,8 @@ To hear about it without looking, set `AlertGains` in `config.lua`, for example 
 
 Snapshots include the player's Discord id when they have Discord linked, and are deleted on the same schedule as the rest (`KeepDays`, `KeepPinnedDays`).
 
+On RSG, `weapons` means items whose name starts with `weapon_`, and `items` is everything else. A gun sitting in a recently changed stash can't be seen from the database, so check the preview's notes before restoring one.
+
 Restores only run while the player is offline, because VORP and RSG would overwrite them on the next save. Each one is a single database transaction, and it saves a snapshot first so you can undo it.
 
 It won't restore an item or weapon it can see somewhere else. There are limits to what it can see:

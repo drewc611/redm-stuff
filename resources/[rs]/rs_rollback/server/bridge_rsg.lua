@@ -1,6 +1,7 @@
--- Reads and writes the rsg-core `players` row. Weapons are ordinary items in RSG, so the weapons part is a no-op here.
+-- Reads and writes the rsg-core `players` row. RSG keeps weapons among the items; isWeapon tells the two parts apart.
 Bridges = Bridges or {}
-local Rsg = { name = 'rsg', resource = 'rsg-core' }
+-- rsg-inventory writes ground drops only once a minute, so a gun dropped just before leaving isn't visible sooner.
+local Rsg = { name = 'rsg', resource = 'rsg-core', offlineSeconds = 75 }
 Bridges.rsg = Rsg
 
 local searchable = {}
@@ -56,6 +57,8 @@ local function withoutMoney(items)
     return out
 end
 
+function Rsg.isWeapon(item) return item.name:lower():find('^weapon_') ~= nil end
+
 function Rsg.identify(src)
     local player = Rsg.core.Functions.GetPlayer(src)
     if not player then return nil end
@@ -89,9 +92,9 @@ function Rsg.read(charId)
     }
 end
 
-function Rsg.overlay(state, src)
+function Rsg.overlay(state, src, charId)
     local player = Rsg.core.Functions.GetPlayer(src)
-    if not player then return end
+    if not player or player.PlayerData.citizenid ~= charId then return end
     local data = player.PlayerData
     state.money = data.money or state.money
     state.job = { job = data.job or state.job.job, gang = data.gang or state.job.gang }
@@ -101,6 +104,15 @@ end
 local function escapeLike(s) return (s:gsub('[\\%%_]', '\\%0')) end
 
 local function serialHolder(charId, serial)
+    -- Online players first: their row in the database can be minutes old.
+    for _, src in ipairs(GetPlayers()) do
+        local player = Rsg.core.Functions.GetPlayer(tonumber(src))
+        for _, item in pairs(player and player.PlayerData.items or {}) do
+            if type(item) == 'table' and item.info and item.info.serie == serial then
+                return ('serial %s now held by %s'):format(serial, player.PlayerData.citizenid)
+            end
+        end
+    end
     -- Quoted so serial "AB1" does not match "AB12".
     local pattern = '%' .. escapeLike(json.encode(tostring(serial))) .. '%'
     local owner = MySQL.scalar.await('SELECT citizenid FROM players WHERE citizenid <> ? AND inventory LIKE ? LIMIT 1', { charId, pattern })
@@ -189,4 +201,11 @@ function Rsg.queries(charId, plan, current)
     return { { query = ('UPDATE players SET %s WHERE citizenid = ?'):format(table.concat(sets, ', ')), values = values } }
 end
 
-function Rsg.notes() return {} end
+function Rsg.notes(plan)
+    for _, e in ipairs(plan.items.add) do
+        if e.item.meta.serie then
+            return { 'A gun in a stash that was changed in the last few minutes, or on the ground if drops are not saved, cannot be seen from here.' }
+        end
+    end
+    return {}
+end

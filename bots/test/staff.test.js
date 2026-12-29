@@ -95,6 +95,13 @@ test('a restore refused for now keeps its button and is not logged', async () =>
   assert.deepEqual([sent.edits.length, log.length], [0, 0]);
 });
 
+test('a confirm without an answer is still logged', async (t) => {
+  t.mock.method(console, 'error', () => {});
+  const { run, log } = setup(async () => { throw new Error('timeout'); });
+  await run(interaction('button', { customId: 'rb:900:5', member: member('manage') }));
+  assert.match(log[0].content, /tried to confirm[\s\S]*can't tell/);
+});
+
 test('no answer: reads say offline, writes say unknown', async (t) => {
   t.mock.method(console, 'error', () => {});
   const { run } = setup(async () => { throw new Error('ECONNREFUSED'); });

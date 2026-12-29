@@ -45,7 +45,7 @@ end
 local function snapshot(charId, src, reason, pinned, discord)
     local state = bridge.read(charId)
     if not state then return nil, 'character not found' end
-    if src then bridge.overlay(state, src) end
+    if src then bridge.overlay(state, src, charId) end
     local text = Plan.canonical({ state.money, state.job, state.items, state.weapons, state.ammo or {} })
     local before = last[charId]
     if not pinned and before and before.text == text then return nil, 'unchanged' end
@@ -68,7 +68,7 @@ local function onLoaded(src)
     src = tonumber(src)
     CreateThread(function()
         Wait(2000) -- let the framework finish building the character
-        local who = identify(src)
+        local who = try('identify', identify, src)
         if not who or not GetPlayerName(src) then return end
         active[src] = who
         try('load snapshot', snapshot, who.id, src, 'load')
@@ -85,36 +85,44 @@ local function accountOnline(account)
 end
 
 -- A restore written while the framework holds the character in memory would be overwritten by its next save.
-local function blockedReason(account)
-    if accountOnline(account) then
+local function blockedReason(account, charId)
+    local playing = accountOnline(account)
+    for _, who in pairs(active) do playing = playing or who.id == charId end
+    if playing then
         return 'the player is online. Ask them to disconnect, or kick them, then try again'
     end
     local joined = connecting[account]
     if joined and os.time() - joined < 300 then return 'the player is connecting right now' end
     local left = lastSeen[account]
-    if left and os.time() - left < Config.OfflineSeconds then
-        return ('the player just left. Wait %d more seconds'):format(Config.OfflineSeconds - (os.time() - left))
+    local wait = math.max(Config.OfflineSeconds, bridge.offlineSeconds or 0)
+    if left and os.time() - left < wait then
+        return ('the player just left. Wait %d more seconds'):format(wait - (os.time() - left))
     end
 end
 
 local function computePlan(snap, mode, parts)
     local current = bridge.read(snap.char_id)
     if not current then return nil, 'the character no longer exists' end
-    local plan = Plan.build(current, snap.state, mode, parts)
+    local plan = Plan.build(current, snap.state, mode, parts, bridge.isWeapon)
     bridge.check(snap.char_id, plan, current)
     return plan, nil, current
 end
 
 local function restore(request, actorName)
     local snap = request.snap
-    local reason = blockedReason(snap.account)
+    -- The account the character belongs to now, which can differ from the one in the snapshot.
+    local owner = bridge.read(snap.char_id)
+    if not owner then return nil, 'the character no longer exists' end
+    local account = owner.account
+    local reason = blockedReason(account, snap.char_id)
     if reason then return nil, reason end
-    if restoring[snap.account] then return nil, 'another restore is already running for this account' end
-    restoring[snap.account] = true
+    if restoring[account] then return nil, 'another restore is already running for this account' end
+    restoring[account] = true
 
     local undoId, err = try('restore', function()
         local plan, problem, current = computePlan(snap, request.mode, request.parts)
         if not plan then return nil, problem end
+        if current.account ~= account then return nil, 'the character just moved to another account' end
         if table.concat(Plan.describe(plan), '\n') ~= request.preview then
             return nil, 'the character changed since the preview. Run /rb restore again'
         end
@@ -122,15 +130,17 @@ local function restore(request, actorName)
         if not undo then return nil, failed end
         local queries = bridge.queries(snap.char_id, plan, current)
         queries[#queries + 1] = Store.logQuery(snap.id, undo, snap.char_id, actorName, Plan.describe(plan))
-        reason = blockedReason(snap.account)
+        reason = blockedReason(account, snap.char_id)
         if reason then return nil, reason end
         if not MySQL.transaction.await(queries) then
             return nil, 'the database rejected the restore. Nothing was changed'
         end
         last[snap.char_id] = nil
+        -- So /rb gains compares with the state after the restore.
+        try('post-restore snapshot', snapshot, snap.char_id, nil, 'post_restore')
         return undo
     end)
-    restoring[snap.account] = nil
+    restoring[account] = nil
     return undoId, err
 end
 
@@ -287,7 +297,7 @@ function commands.restore(src, args)
     if not mode then return reply(src, err) end
     local snap = Store.get(bridge.name, snapId)
     if not snap then return reply(src, 'No snapshot with that id.') end
-    local plan, problem = computePlan(snap, mode, parts)
+    local plan, problem, current = computePlan(snap, mode, parts)
     if not plan then return reply(src, 'Cannot restore: ' .. problem) end
 
     local changes = Plan.describe(plan)
@@ -298,7 +308,7 @@ function commands.restore(src, args)
         return reply(src, lines)
     end
     for _, note in ipairs(bridge.notes(plan)) do lines[#lines + 1] = 'NOTE: ' .. note end
-    local blocked = blockedReason(snap.account)
+    local blocked = blockedReason(current.account, snap.char_id)
     if blocked then lines[#lines + 1] = 'Not possible yet: ' .. blocked .. '.' end
     lines[#lines + 1] = type(src) == 'table' and ('Confirm within %d seconds to apply.'):format(Config.ConfirmSeconds)
         or ('Type /%s confirm within %d seconds to apply.'):format(Config.Command, Config.ConfirmSeconds)
@@ -371,6 +381,10 @@ local function start()
         return actor.lines, pending[actor.session] ~= nil
     end)
 
+    -- A restarted framework hands out a new core object; the old one's functions are dead.
+    AddEventHandler('onServerResourceStart', function(name)
+        if name == bridge.resource then try('reconnect to ' .. name, bridge.init) end
+    end)
     bridge.watch(onLoaded)
     for _, src in ipairs(GetPlayers()) do onLoaded(src) end -- resource restarted with players online
 
@@ -381,7 +395,7 @@ local function start()
             for src in pairs(active) do list[#list + 1] = src end
             for _, src in ipairs(list) do
                 -- Ask the framework again: the player may have switched character.
-                local who = active[src] and identify(src)
+                local who = active[src] and try('identify', identify, src)
                 if who then
                     active[src] = who
                     try('periodic snapshot', snapshot, who.id, src, 'periodic')

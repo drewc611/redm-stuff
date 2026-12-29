@@ -71,18 +71,28 @@ function Plan.items(current, wanted, mode)
     }
 end
 
+-- Rows are matched by id, then by serial: vorp_inventory gives a gun a new id when it is picked up off the ground.
 function Plan.weapons(current, wanted, mode)
-    local have, want, plan = {}, {}, { add = {}, remove = {} }
-    for _, w in ipairs(current) do have[w.id] = true end
-    for _, w in ipairs(wanted) do
-        want[w.id] = true
-        if not have[w.id] then plan.add[#plan.add + 1] = w end
+    local byId, plan = {}, { add = {}, remove = {} }
+    for _, w in ipairs(wanted) do byId[w.id] = true end
+    local held, loose = {}, {}
+    for _, w in ipairs(current) do
+        held[w.id] = true
+        if not byId[w.id] then loose[#loose + 1] = w end
     end
-    if mode == 'replace' then
-        for _, w in ipairs(current) do
-            if not want[w.id] then plan.remove[#plan.remove + 1] = w end
+    local function sameGun(w)
+        if (w.serial_number or '') == '' then return nil end
+        for i, other in ipairs(loose) do
+            if other.name == w.name and other.serial_number == w.serial_number then return i end
         end
     end
+    for _, w in ipairs(wanted) do
+        if not held[w.id] then
+            local i = sameGun(w)
+            if i then table.remove(loose, i) else plan.add[#plan.add + 1] = w end
+        end
+    end
+    if mode == 'replace' then plan.remove = loose end
     return plan
 end
 
@@ -143,7 +153,8 @@ function Plan.gains(before, after, wanted)
     return list
 end
 
-function Plan.build(current, snapshot, mode, parts)
+-- `isWeapon` is for frameworks that keep guns among the items: it decides which part each item belongs to.
+function Plan.build(current, snapshot, mode, parts, isWeapon)
     local plan = {
         mode = mode,
         parts = parts,
@@ -152,7 +163,15 @@ function Plan.build(current, snapshot, mode, parts)
         money = {},
         skipped = {},
     }
-    if parts.items then plan.items = Plan.items(current.items, snapshot.items, mode) end
+    local function ofPart(items)
+        if not isWeapon then return parts.items and items or {} end
+        local out = {}
+        for _, item in ipairs(items) do
+            if parts[isWeapon(item) and 'weapons' or 'items'] then out[#out + 1] = item end
+        end
+        return out
+    end
+    plan.items = Plan.items(ofPart(current.items), ofPart(snapshot.items), mode)
     if parts.weapons then
         plan.weapons = Plan.weapons(current.weapons, snapshot.weapons, mode)
         if current.ammo and snapshot.ammo then plan.ammo = Plan.ammo(current.ammo, snapshot.ammo, mode) end

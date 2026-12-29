@@ -92,8 +92,9 @@ function Vorp.read(charId)
         }
     end
 
-    local weapons = MySQL.query.await(
-        "SELECT * FROM loadout WHERE charidentifier = ? AND curr_inv = 'default' AND dropped = 0 ORDER BY id", { id }) or {}
+    -- The subWeapon export only blanks `identifier`. vorp_inventory no longer shows such a gun, so it isn't held.
+    local weapons = MySQL.query.await([[SELECT * FROM loadout
+        WHERE charidentifier = ? AND identifier = ? AND curr_inv = 'default' AND dropped = 0 ORDER BY id]], { id, row.identifier }) or {}
     for _, w in ipairs(weapons) do
         local kept = {}
         for column, value in pairs(w) do
@@ -106,9 +107,9 @@ function Vorp.read(charId)
 end
 
 -- VORP writes items immediately but balances only every savePlayersTimer minutes, so use live balances when online.
-function Vorp.overlay(state, src)
+function Vorp.overlay(state, src, charId)
     local char = liveCharacter(src)
-    if not char then return end
+    if not char or tostring(char.charIdentifier) ~= tostring(charId) then return end
     for _, c in ipairs(MONEY) do state.money[c] = tonumber(char[c]) or state.money[c] end
     for column, field in pairs(LIVE_JOB) do state.job[column] = char[field] or state.job[column] end
     if char.multiJobs and state.job.multijobs then state.job.multijobs = char.multiJobs end
@@ -152,16 +153,18 @@ function Vorp.check(charId, plan)
     end
 
     if #plan.weapons.add > 0 then
-        local ids = {}
-        for _, w in ipairs(plan.weapons.add) do ids[#ids + 1] = w.id end
-        local taken = {}
-        for _, r in ipairs(MySQL.query.await(('SELECT id, charidentifier, curr_inv, dropped FROM loadout WHERE id IN (%s)'):format(marks(#ids)), ids) or {}) do
-            taken[r.id] = tonumber(r.dropped) == 1 and 'dropped in the world'
-                or ('now in "%s" (character %s)'):format(r.curr_inv, tostring(r.charidentifier))
-        end
         local keep = {}
         for _, w in ipairs(plan.weapons.add) do
-            if taken[w.id] then skip(w.name, taken[w.id]) else keep[#keep + 1] = w end
+            local serial = w.serial_number or ''
+            local taken
+            -- A gun removed with subWeapon leaves a row nobody owns. It isn't a second copy, and queries() replaces it.
+            for _, r in ipairs(MySQL.query.await([[SELECT id, charidentifier, curr_inv, dropped FROM loadout
+                WHERE (id = ? OR (? <> '' AND serial_number = ? AND name = ?))
+                AND NOT (identifier = '' AND curr_inv = 'default' AND dropped = 0)]], { w.id, serial, serial, w.name }) or {}) do
+                taken = (r.dropped == true or tonumber(r.dropped) == 1) and 'dropped in the world'
+                    or ('now in "%s" (character %s)'):format(r.curr_inv, tostring(r.charidentifier))
+            end
+            if taken then skip(w.name, taken) else keep[#keep + 1] = w end
         end
         plan.weapons.add = keep
     end
@@ -178,7 +181,7 @@ local function pairsFor(tableName, values)
     return names, params
 end
 
-function Vorp.queries(charId, plan)
+function Vorp.queries(charId, plan, current)
     local id = tonumber(charId)
     local out = {}
     local function push(query, values) out[#out + 1] = { query = query, values = values } end
@@ -212,7 +215,11 @@ function Vorp.queries(charId, plan)
         push("DELETE FROM loadout WHERE id = ? AND charidentifier = ? AND curr_inv = 'default'", { w.id, id })
     end
     for _, w in ipairs(plan.weapons.add) do
-        local names, params = pairsFor('loadout', w)
+        push("DELETE FROM loadout WHERE id = ? AND identifier = '' AND curr_inv = 'default' AND dropped = 0", { w.id })
+        local values = {}
+        for column, value in pairs(w) do values[column] = value end
+        values.identifier = current.account -- the character may have moved to another account since the snapshot
+        local names, params = pairsFor('loadout', values)
         push(('INSERT INTO loadout (`%s`) VALUES (%s)'):format(table.concat(names, '`, `'), marks(#names)), params)
     end
 

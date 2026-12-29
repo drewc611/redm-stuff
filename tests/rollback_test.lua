@@ -176,6 +176,64 @@ test('vorp: gain alerts are opt-in, name the snapshot, and stay quiet after a re
     C.command(0, 'rb snap 1') eq(#seen, 2, 'restores do not alert')
 end)
 
+test('vorp: a gun that was dropped and picked up again has a new id, and is not duplicated', function()
+    local C = vorp()
+    C.command(0, 'rb snap 1')
+    sql("UPDATE loadout SET id = 8 WHERE id = 7")
+    has(C.command(0, 'rb restore 1'), 'Nothing to restore')
+    has(C.command(0, 'rb restore 1 replace'), 'Nothing to restore')
+    sql("UPDATE loadout SET identifier = 'steam:2', charidentifier = 2 WHERE id = 8")
+    has(C.command(0, 'rb restore 1'), 'character 2')
+    C.command(0, 'rb confirm') eq(value('SELECT COUNT(*) FROM loadout'), '1')
+    -- Guns without a serial are still matched by id only.
+    sql("UPDATE loadout SET serial_number = ''") sql("UPDATE rs_rollback_snapshots SET payload = REPLACE(payload, '\"S7\"', '\"\"')")
+    has(C.command(0, 'rb restore 1'), '+ weapon WEAPON_REVOLVER_CATTLEMAN')
+end)
+
+test('vorp: a gun taken with subWeapon counts as lost and can be restored', function()
+    local C = vorp()
+    C.command(0, 'rb snap 1')
+    sql("UPDATE loadout SET identifier = '' WHERE id = 7")
+    has(C.command(0, 'rb restore 1'), '+ weapon WEAPON_REVOLVER_CATTLEMAN')
+    has(C.command(0, 'rb confirm'), 'Restored.')
+    eq(value("SELECT CONCAT(COUNT(*), identifier, MAX(id)) FROM loadout GROUP BY identifier"), '1steam:17')
+end)
+
+test('vorp: a character moved to another account is checked and restored under that account', function()
+    local C = vorp()
+    C.command(0, 'rb snap 1') wipe()
+    if official then sql("INSERT INTO users (identifier) VALUES ('steam:9')") end
+    sql("UPDATE characters SET identifier = 'steam:9' WHERE charidentifier = 1")
+    C.players[4] = { name = 'ada', ids = { 'steam:9' } }
+    has(C.command(0, 'rb restore 1'), 'the player is online') has(C.command(0, 'rb confirm'), 'Not restored')
+    C.players[4] = nil
+    has(C.command(0, 'rb confirm'), 'Restored.') eq(value('SELECT identifier FROM loadout'), 'steam:9')
+end)
+
+test('vorp: gains stop naming someone whose gain was rolled back', function()
+    local C = vorp()
+    C.command(0, 'rb snap 1') ago(1, 60 * 30)
+    sql('UPDATE characters SET money = 9000 WHERE charidentifier = 1') C.command(0, 'rb snap 1')
+    has(C.command(0, 'rb gains'), 'Ada Moss')
+    C.command(0, 'rb restore 1 replace money') has(C.command(0, 'rb confirm'), 'Restored.')
+    has(C.command(0, 'rb gains'), 'Nobody gained')
+end)
+
+test('vorp: a framework error or restart does not stop periodic snapshots', function()
+    local C, live = vorp()
+    live[4] = { charIdentifier = 1, identifier = 'steam:1', firstname = 'Ada', lastname = 'Moss', money = 100, gold = 2, rol = 0, job = 'doctor' }
+    C.players[4] = { name = 'ada', ids = { 'steam:1' } }
+    C.emit(nil, 'vorp:SelectedCharacter', 4) C.run(3000)
+    local core = C.env.Bridges.vorp.core
+    C.env.Bridges.vorp.core = { getUser = function() error('stale reference') end }
+    C.run(16 * 60000)
+    live[4].money = 500
+    C.emit(nil, 'onServerResourceStart', 'vorp_core')
+    assert(C.env.Bridges.vorp.core ~= core and pcall(C.env.Bridges.vorp.core.getUser, 4), 'core is fetched again')
+    C.run(16 * 60000)
+    eq(value('SELECT COUNT(*) FROM rs_rollback_snapshots'), '2')
+end)
+
 test('vorp: items and guns that moved elsewhere are not duplicated', function()
     local C = vorp()
     C.command(0, 'rb snap 1')
@@ -309,6 +367,38 @@ test('rsg: restores items to their slots and leaves money items alone', function
     eq(inv[2].info.serie, 'AB1') eq(inv[2].info.quality, 50)
     eq(inv[3].name, 'bread', 'slot 1 was taken, so bread uses the first slot nobody else needs')
     eq(inv[4].name, 'satchel') eq(inv[5].name, 'satchel')
+end)
+
+test('rsg: weapons and items are separate parts', function()
+    local C = rsg()
+    C.command(0, 'rb snap C1') sql("UPDATE players SET inventory = '[]' WHERE citizenid = 'C1'")
+    local guns = C.command(0, 'rb restore 1 weapons')
+    has(guns, 'weapon_revolver') assert(not guns:find('bread'))
+    local items = C.command(0, 'rb restore 1 items')
+    has(items, 'bread') assert(not items:find('weapon_revolver'))
+end)
+
+test('rsg: a gun held by an online player is seen before it is saved', function()
+    local C = rsg()
+    C.command(0, 'rb snap C1') sql("UPDATE players SET inventory = '[]' WHERE citizenid = 'C1'")
+    C.players[2] = { name = 'di', ids = { 'license:2' } }
+    C.env.Bridges.rsg.core.Functions.GetPlayer = function(src)
+        return src == 2 and { PlayerData = { citizenid = 'C2', items = { [3] = { name = 'weapon_revolver', info = { serie = 'AB1' } } } } } or nil
+    end
+    has(C.command(0, 'rb restore 1 weapons'), 'serial AB1 now held by C2')
+end)
+
+test('rsg: a snapshot right after a character switch never mixes two characters', function()
+    local C = rsg()
+    local id = 'C1'
+    C.players[3] = { name = 'cy', ids = { 'license:1' } }
+    C.env.Bridges.rsg.core.Functions.GetPlayer = function(src)
+        return src == 3 and { PlayerData = { citizenid = id, license = 'license:1', money = { cash = id == 'C1' and 40 or 9000 }, items = {} } } or nil
+    end
+    C.emit(nil, 'RSGCore:Server:PlayerLoaded', { PlayerData = { source = 3 } }) C.run(3000)
+    id = 'C2'
+    C.command(0, 'rb snap #3')
+    eq(value("SELECT COUNT(*) FROM rs_rollback_snapshots WHERE char_id = 'C1' AND payload LIKE '%9000%'"), '0')
 end)
 
 test('rsg: a weapon serial held elsewhere is skipped, similar serials are not', function()

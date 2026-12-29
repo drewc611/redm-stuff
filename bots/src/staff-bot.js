@@ -133,12 +133,19 @@ export function createHandler({ bridge, viewRoles, manageRoles, log }) {
     need(interaction, true);
     await interaction.deferUpdate();
     // The session ties this button to its own preview, so an older button can't confirm a newer one.
-    const { lines, waiting } = await bridge.rollback(interaction.user, session, ['confirm']);
+    let result;
+    try {
+      result = await bridge.rollback(interaction.user, session, ['confirm']);
+    } catch (error) {
+      await record(interaction.user, 'tried to confirm a restore', [error.message]);
+      throw error;
+    }
+    const { lines, waiting } = result;
+    if (!waiting) await record(interaction.user, 'confirmed a restore', lines);
     // Still waiting means it was refused for now, for example because the player is online. Keep the button for a retry.
     await interaction.followUp({ ...block(lines), flags: Ephemeral });
     if (waiting) return;
     await interaction.editReply({ components: [] });
-    await record(interaction.user, 'confirmed a restore', lines);
   }
 
   return async function handle(interaction) {
