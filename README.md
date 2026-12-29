@@ -98,3 +98,7 @@ node tests/ui_test.js              # needs Playwright
 ```
 
 The rollback test drops `characters`, `players` and the inventory tables, so it refuses any database without `test` in its name.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
